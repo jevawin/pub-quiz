@@ -417,6 +417,10 @@ export type Database = {
           created_at: string
           distractors: Json
           explanation: string | null
+          fact_entities: string[] | null
+          fact_key: string | null
+          fact_tag_model: string | null
+          fact_tagged_at: string | null
           fun_fact: string | null
           id: string
           published_at: string | null
@@ -431,6 +435,10 @@ export type Database = {
           created_at?: string
           distractors?: Json
           explanation?: string | null
+          fact_entities?: string[] | null
+          fact_key?: string | null
+          fact_tag_model?: string | null
+          fact_tagged_at?: string | null
           fun_fact?: string | null
           id?: string
           published_at?: string | null
@@ -445,6 +453,10 @@ export type Database = {
           created_at?: string
           distractors?: Json
           explanation?: string | null
+          fact_entities?: string[] | null
+          fact_key?: string | null
+          fact_tag_model?: string | null
+          fact_tagged_at?: string | null
           fun_fact?: string | null
           id?: string
           published_at?: string | null
