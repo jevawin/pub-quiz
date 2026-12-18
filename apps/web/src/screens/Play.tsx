@@ -29,6 +29,14 @@ export function Play() {
   const [showFeedback, setShowFeedback] = useState(false);
   const [feedbackText, setFeedbackText] = useState('');
   const [feedbackSent, setFeedbackSent] = useState(false);
+  const [feedbackError, setFeedbackError] = useState(false);
+  const [toast, setToast] = useState<{ text: string; ok: boolean } | null>(null);
+  // Toast survives question changes on purpose (it is a receipt); it clears itself after 3 s.
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), 3000);
+    return () => clearTimeout(t);
+  }, [toast]);
   const [showFacts, setShowFacts] = useState<boolean>(() => readShowFacts());
 
   const locationState = location.state as LocationState | undefined;
@@ -172,8 +180,13 @@ export function Play() {
       if (state.phase === 'idle' || state.phase === 'loading' || state.phase === 'finished') return;
       const sessionId = await ensureSessionId();
       const q = state.questions[state.index]!;
-      await recordRecategorisation(sessionId, q.id, slug);
       setShowRecategorise(false);
+      try {
+        await recordRecategorisation(sessionId, q.id, slug);
+        setToast({ text: "Got your suggestion — thanks!", ok: true });
+      } catch {
+        setToast({ text: "Couldn't send that suggestion. Please try again.", ok: false });
+      }
     },
     [state],
   );
@@ -183,7 +196,13 @@ export function Play() {
     if (state.phase === 'idle' || state.phase === 'loading' || state.phase === 'finished') return;
     const sessionId = await ensureSessionId();
     const q = state.questions[state.index]!;
-    await recordQuestionFeedback(sessionId, q.id, feedbackText.trim());
+    try {
+      await recordQuestionFeedback(sessionId, q.id, feedbackText.trim());
+    } catch {
+      setFeedbackError(true);
+      return;
+    }
+    setFeedbackError(false);
     setFeedbackText('');
     setFeedbackSent(true);
   }, [feedbackText, state]);
@@ -194,6 +213,7 @@ export function Play() {
     setShowRecategorise(false);
     setFeedbackText('');
     setFeedbackSent(false);
+    setFeedbackError(false);
   }, [state.phase === 'idle' || state.phase === 'loading' ? -1 : (state as { index: number }).index]);
 
   // Don't render anything while redirecting or loading
@@ -404,6 +424,19 @@ export function Play() {
         Something wrong with this question?
       </button>
 
+      {/* Toast: receipt for a category suggestion */}
+      {toast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className={`fixed bottom-6 left-1/2 z-[60] -translate-x-1/2 rounded-lg px-4 py-3 text-base font-medium shadow-lg ${
+            toast.ok ? 'bg-neutral-900 text-white' : 'bg-red-600 text-white'
+          }`}
+        >
+          {toast.text}
+        </div>
+      )}
+
       {/* Recategorise modal */}
       {showRecategorise && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
@@ -459,6 +492,9 @@ export function Play() {
                   placeholder="e.g. The options don't make sense, the answer is wrong..."
                   className="flex min-h-[100px] w-full rounded-md border border-input bg-background px-3 py-2 text-base ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 mb-4"
                 />
+                {feedbackError && (
+                  <p role="alert" className="mb-3 text-sm text-red-600">Couldn't send your feedback. Please try again.</p>
+                )}
                 <button
                   onClick={onSubmitFeedback}
                   disabled={!feedbackText.trim()}

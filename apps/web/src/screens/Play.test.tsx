@@ -22,9 +22,10 @@ vi.mock('@/lib/activeTimer', () => ({
 }));
 
 import { Play } from './Play';
-import { recordQuestionPlay } from '@/lib/plays';
+import { recordQuestionPlay, recordRecategorisation } from '@/lib/plays';
 
 const mockRecordPlay = recordQuestionPlay as ReturnType<typeof vi.fn>;
+const mockRecat = recordRecategorisation as ReturnType<typeof vi.fn>;
 
 const stubQuestions: LoadedQuestion[] = [
   {
@@ -157,5 +158,22 @@ describe('Play screen', () => {
     await waitFor(() => {
       expect(screen.getByTestId('done')).toBeInTheDocument();
     });
+  });
+  it('category suggestion shows a thank-you toast after it is saved', async () => {
+    mockRecat.mockReset().mockResolvedValue(undefined);
+    renderPlay();
+    fireEvent.click(screen.getByText('Wrong?'));
+    fireEvent.click(screen.getByRole('button', { name: /science/i }));
+    expect(await screen.findByRole('status')).toHaveTextContent('Got your suggestion — thanks!');
+    expect(mockRecat.mock.calls[0].slice(1)).toEqual(['q1', 'science']);
+    expect(screen.queryByText('Which category does this belong to?')).not.toBeInTheDocument();
+  });
+
+  it('a failed category suggestion says so instead of thanking', async () => {
+    mockRecat.mockReset().mockRejectedValue(new Error('rls'));
+    renderPlay();
+    fireEvent.click(screen.getByText('Wrong?'));
+    fireEvent.click(screen.getByRole('button', { name: /science/i }));
+    expect(await screen.findByRole('status')).toHaveTextContent("Couldn't send that suggestion");
   });
 });

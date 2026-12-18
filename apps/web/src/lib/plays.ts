@@ -61,11 +61,12 @@ export async function recordQuestionFeedback(
   questionId: string,
   feedbackText: string,
 ): Promise<void> {
-  await supabase.from('question_feedback').insert({
+  const { error } = await supabase.from('question_feedback').insert({
     session_id: sessionId,
     question_id: questionId,
     feedback_text: feedbackText,
   });
+  if (error) throw new Error(error.message);
 }
 
 export async function recordRecategorisation(
@@ -73,11 +74,12 @@ export async function recordRecategorisation(
   questionId: string,
   suggestedCategorySlug: string,
 ): Promise<void> {
-  await supabase.from('question_recategorisations').insert({
+  const { error } = await supabase.from('question_recategorisations').insert({
     session_id: sessionId,
     question_id: questionId,
     suggested_category_slug: suggestedCategorySlug,
   });
+  if (error) throw new Error(error.message);
 }
 
 // Idempotent per row.id: safe to call again as the rating/text change; queued
