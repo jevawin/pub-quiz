@@ -198,7 +198,8 @@ async function main(): Promise<void> {
           console.log(`${row.correct_answer}\t${t.fact_key}\t[${t.fact_entities.join('; ')}]\t${row.question_text}`);
         }
       } else {
-        written += await writeTags(db, parsed.tags, args.model);
+        const n = await writeTags(db, parsed.tags, args.model); // await first: `written += await` loses updates across workers
+        written += n;
       }
       const fh = result.rateLimit?.fiveHour?.utilization;
       const wk = result.rateLimit?.weekly.seven_day?.utilization;
