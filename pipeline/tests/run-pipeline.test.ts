@@ -449,4 +449,27 @@ describe('yieldFromCommand', () => {
     expect(o.status).toBe('stopped');
     expect(o.stopReason).toBe('paused');
   });
+  it('PIPELINE_MODE=recheck runs ONLY the recheck agent and reports its counts', async () => {
+    const a = makeAgents();
+    const recheck = vi.fn(async () => ({ passed: 7, parked: 2, deferred: 1, stopReason: 'budget', usageStop: true }));
+    const o = await runPipeline(deps({
+      supabase: makeSupabase().sb,
+      agents: { ...(a.agents as object), recheck } as unknown as RunDeps['agents'],
+      env: { RUN_DEADLINE_LOCAL: '06:30', PIPELINE_MODE: 'recheck', RECHECK_MAX: '50', RECHECK_CONCURRENCY: '3' },
+    }));
+    expect(a.order).toEqual([]);
+    expect(recheck).toHaveBeenCalledOnce();
+    expect((recheck.mock.calls[0] as unknown[])[3]).toMatchObject({ max: 50, concurrency: 3 });
+    expect(o).toMatchObject({ mode: 'recheck', status: 'stopped', stopReason: 'budget', recheckPassed: 7, recheckParked: 2, recheckDeferred: 1, questionsVerified: 7, questionsRejected: 2 });
+  });
+
+  it('recheck where every check hit an infra error is failed', async () => {
+    const recheck = vi.fn(async () => ({ passed: 0, parked: 0, deferred: 12, stopReason: '12 infrastructure errors in a row', usageStop: false }));
+    const o = await runPipeline(deps({
+      supabase: makeSupabase().sb,
+      agents: { ...(makeAgents().agents as object), recheck } as unknown as RunDeps['agents'],
+      env: { RUN_DEADLINE_LOCAL: '06:30', PIPELINE_MODE: 'recheck' },
+    }));
+    expect(o.status).toBe('failed');
+  });
 });

@@ -19,6 +19,7 @@ import { runFactCheckAgent } from './agents/fact-check.js';
 import { runQaAgent } from './agents/qa.js';
 import { runEnrichmentAgent } from './agents/enrichment.js';
 import { runCalibratorAgent } from './agents/calibrator.js';
+import { runRecheckAgent } from './agents/recheck.js';
 
 export interface RunOutcome {
   runId: string | null;
@@ -43,6 +44,11 @@ export interface RunOutcome {
   enriched: number;
   calibrated: number;
   notionalCostUsd: number;
+  /** 'recheck' = PIPELINE_MODE=recheck: re-check the published bank instead of generating (2026-12-18). */
+  mode?: 'generate' | 'recheck';
+  recheckPassed?: number;
+  recheckParked?: number;
+  recheckDeferred?: number;
 }
 
 export interface RunDeps {
@@ -58,6 +64,7 @@ export interface RunDeps {
     qa: typeof runQaAgent;
     enrichment: typeof runEnrichmentAgent;
     calibrator: typeof runCalibratorAgent;
+    recheck: typeof runRecheckAgent;
   }>;
   now?: () => Date;
   sleep?: (ms: number) => Promise<void>;
@@ -178,6 +185,10 @@ export async function runPipeline(deps: RunDeps = {}): Promise<RunOutcome> {
     claudeModelGeneration: config?.claudeModelGeneration,
     claudeModelVerification: config?.claudeModelVerification,
     claudeModelAudit: config?.claudeModelAudit,
+    mode: out.mode ?? 'generate',
+    recheckPassed: out.recheckPassed,
+    recheckParked: out.recheckParked,
+    recheckDeferred: out.recheckDeferred,
     cycles: out.cycles,
     stopReason: out.stopReason,
     budgetPoints: gov?.budgetPoints ?? 0,
@@ -293,6 +304,39 @@ export async function runPipeline(deps: RunDeps = {}): Promise<RunOutcome> {
       const { error } = await sb.from('pipeline_runs').update(rowFields(done)).eq('id', run.id);
       if (error) log('error', 'pipeline_runs cycle update failed', { error: error.message });
     };
+
+    if (env.PIPELINE_MODE === 'recheck') {
+      out.mode = 'recheck';
+      try {
+        const max = Number(env.RECHECK_MAX);
+        const r = await (a.recheck ?? runRecheckAgent)(cfg, acc, g, {
+          max: Number.isFinite(max) && max > 0 ? max : undefined,
+          concurrency: Number(env.RECHECK_CONCURRENCY) || 4,
+        });
+        out.recheckPassed = r.passed;
+        out.recheckParked = r.parked;
+        out.recheckDeferred = r.deferred;
+        out.questionsVerified = r.passed;
+        out.questionsRejected = r.parked;
+        out.status = r.usageStop || r.stopReason === 'max questions' ? 'stopped' : r.passed + r.parked === 0 && r.deferred > 0 ? 'failed' : 'success';
+        out.stopReason = r.stopReason;
+        if (out.status === 'failed') errorMessage = `recheck: ${r.stopReason ?? 'every check hit an infrastructure error'}`;
+        log('info', 'Recheck complete', { ...r });
+      } catch (error) {
+        out.status = 'failed';
+        errorMessage = error instanceof Error ? error.message : String(error);
+        out.stopReason = errorMessage;
+        log('error', 'Recheck failed', { error: errorMessage });
+      }
+      finish();
+      try {
+        const { error } = await sb.from('pipeline_runs').update(rowFields(true)).eq('id', run.id);
+        if (error) log('error', 'pipeline_runs final update failed', { error: error.message });
+      } catch (e) {
+        log('error', 'pipeline_runs final update threw', { error: e instanceof Error ? e.message : String(e) });
+      }
+      return out;
+    }
 
     try {
       if (cfg.enableCategoryAgent) {
