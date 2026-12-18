@@ -49,6 +49,8 @@ export interface RunOutcome {
   recheckPassed?: number;
   recheckParked?: number;
   recheckDeferred?: number;
+  recheckTwinsPromoted?: number;
+  recheckTwinsFailed?: number;
 }
 
 export interface RunDeps {
@@ -189,6 +191,8 @@ export async function runPipeline(deps: RunDeps = {}): Promise<RunOutcome> {
     recheckPassed: out.recheckPassed,
     recheckParked: out.recheckParked,
     recheckDeferred: out.recheckDeferred,
+    recheckTwinsPromoted: out.recheckTwinsPromoted,
+    recheckTwinsFailed: out.recheckTwinsFailed,
     cycles: out.cycles,
     stopReason: out.stopReason,
     budgetPoints: gov?.budgetPoints ?? 0,
@@ -316,6 +320,8 @@ export async function runPipeline(deps: RunDeps = {}): Promise<RunOutcome> {
         out.recheckPassed = r.passed;
         out.recheckParked = r.parked;
         out.recheckDeferred = r.deferred;
+        out.recheckTwinsPromoted = r.twinsPromoted;
+        out.recheckTwinsFailed = r.twinsFailed;
         out.questionsVerified = r.passed;
         out.questionsRejected = r.parked;
         out.status = r.usageStop || r.stopReason === 'max questions' ? 'stopped' : r.passed + r.parked === 0 && r.deferred > 0 ? 'failed' : 'success';

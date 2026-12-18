@@ -10,16 +10,21 @@ const cfg = { supabaseUrl: 'u', supabaseServiceRoleKey: 'k', claudeModelAudit: '
 const acc = {} as never;
 const gov = {} as never;
 
-function fakeSb(rows: Array<{ id: string }>) {
+const asRow = (id: string) => ({ id, question_text: `Q ${id}`, correct_answer: `A ${id}`, distractors: ['x', 'y', 'z'], fact_entities: null });
+function fakeSb(rows: Array<{ id: string }>, twins: Record<string, string[]> = {}) {
   const updates: Array<{ id: string; data: any; statusGuard: string | undefined }> = [];
   const done = new Set<string>();
+  const promoted: Array<[string, string]> = [];
+  const failedTwins: string[] = [];
   const sb: any = {
-    rpc: vi.fn(async (_n: string, a: { p_limit: number }) => ({
-      data: rows.filter((r) => !done.has(r.id)).slice(0, a.p_limit).map((r) => ({
-        ...r, question_text: `Q ${r.id}`, correct_answer: `A ${r.id}`, distractors: ['x', 'y', 'z'], fact_entities: null,
-      })),
-      error: null,
-    })),
+    promoted,
+    failedTwins,
+    rpc: vi.fn(async (n: string, a: any) => {
+      if (n === 'recheck_twins') return { data: (twins[a.p_keeper] ?? []).slice(0, a.p_limit).map(asRow), error: null };
+      if (n === 'promote_twin') { promoted.push([a.p_old_keeper, a.p_twin]); return { data: true, error: null }; }
+      if (n === 'fail_twin') { failedTwins.push(a.p_twin); expect(a.p_reason).toMatch(/^recheck failed /); return { data: true, error: null }; }
+      return { data: rows.filter((r) => !done.has(r.id)).slice(0, a.p_limit).map((r) => asRow(r.id)), error: null };
+    }),
     from: () => ({
       update: (data: any) => ({
         eq: (_k: string, id: string) => ({
@@ -104,5 +109,26 @@ describe('recheck agent', () => {
     expect(r.passed).toBe(2);
     expect(r.stopReason).toBe('max questions');
     expect(updates).toHaveLength(2);
+  });
+  it('a failed keeper: twins re-checked best-first, first pass promoted, earlier failures marked', async () => {
+    const { sb } = fakeSb([{ id: 'k' }], { k: ['t1', 't2', 't3'] });
+    const r = await runRecheckAgent(cfg, acc, gov, { supabase: sb, call: caller({ k: [false, true], t1: [true, false], t2: [true, true], t3: [true, true] }), concurrency: 1 });
+    expect(r).toMatchObject({ parked: 1, twinsPromoted: 1, twinsFailed: 1 });
+    expect(sb.failedTwins).toEqual(['t1']);
+    expect(sb.promoted).toEqual([['k', 't2']]);
+  });
+
+  it('a passing question never looks for twins; all twins failing loses the target', async () => {
+    const { sb } = fakeSb([{ id: 'a' }, { id: 'k' }], { a: ['x'], k: ['t1', 't2'] });
+    const r = await runRecheckAgent(cfg, acc, gov, { supabase: sb, call: caller({ a: [true, true], k: [true, false], t1: [false, true], t2: [true, false] }), concurrency: 1 });
+    expect(r).toMatchObject({ passed: 1, parked: 1, twinsPromoted: 0, twinsFailed: 2 });
+    expect(sb.rpc.mock.calls.filter((c: any[]) => c[0] === 'recheck_twins').map((c: any[]) => c[1].p_keeper)).toEqual(['k']);
+  });
+
+  it('an infra error on a twin stops the fallback without writing it', async () => {
+    const { sb } = fakeSb([{ id: 'k' }], { k: ['t1', 't2'] });
+    const r = await runRecheckAgent(cfg, acc, gov, { supabase: sb, call: caller({ k: [false, true], t1: new Error('down'), t2: [true, true] }), concurrency: 1 });
+    expect(r).toMatchObject({ parked: 1, twinsPromoted: 0, twinsFailed: 0, deferred: 0 });
+    expect(sb.promoted).toEqual([]);
   });
 });

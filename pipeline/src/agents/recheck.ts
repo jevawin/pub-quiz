@@ -39,6 +39,9 @@ export interface RecheckOutcome {
   stopReason: string | null;
   /** true when the usage governor stopped the run (stopReason is its reason). */
   usageStop: boolean;
+  /** Twins (parked same-target questions) re-checked after their keeper failed: promoted / failed. */
+  twinsPromoted: number;
+  twinsFailed: number;
 }
 
 type Sb = ReturnType<typeof createSupabaseClient>;
@@ -76,6 +79,54 @@ export async function recordRecheck(sb: Sb, id: string, r: RecheckResult, now = 
   if (error) throw new Error(`recheck write failed for ${id}: ${error.message}`);
 }
 
+type Row = { id: string; question_text: string; correct_answer: string; distractors: unknown; fact_entities: string[] | null };
+const toCheck = (row: Row): CheckQuestion => ({
+  id: row.id,
+  question_text: row.question_text,
+  correct_answer: row.correct_answer,
+  distractors: Array.isArray(row.distractors) ? (row.distractors as string[]) : [],
+  fact_entities: row.fact_entities,
+});
+
+export const MAX_TWINS = 3;
+
+/**
+ * A keeper just failed: re-check its parked twins (same target) best-first and promote the first that passes, so the
+ * target stays in the quiz. A twin that fails is marked 'recheck failed' (it stays parked). Infra errors on a twin
+ * just stop the attempt (the target is lost for now; nothing is half-written). UsageStopError propagates.
+ */
+export async function tryTwins(sb: Sb, keeperId: string, deps: ThreeSourceDeps, out: RecheckOutcome): Promise<string | null> {
+  const { data, error } = await sb.rpc('recheck_twins' as never, { p_keeper: keeperId, p_limit: MAX_TWINS } as never);
+  if (error) {
+    log('warn', 'recheck_twins failed', { keeperId, error: (error as { message: string }).message });
+    return null;
+  }
+  for (const row of (data ?? []) as Row[]) {
+    let r: RecheckResult;
+    try {
+      r = await recheckOne(toCheck(row), deps);
+    } catch (e) {
+      if (e instanceof UsageStopError) throw e;
+      log('warn', 'Twin recheck deferred (infrastructure error)', { keeperId, twinId: row.id, error: e instanceof Error ? e.message : String(e) });
+      return null;
+    }
+    if (r.pass) {
+      const { data: ok, error: e2 } = await sb.rpc('promote_twin' as never, { p_old_keeper: keeperId, p_twin: row.id, p_result: r } as never);
+      if (e2) throw new Error(`promote_twin failed for ${row.id}: ${(e2 as { message: string }).message}`);
+      if (ok) {
+        out.twinsPromoted++;
+        log('info', 'Twin promoted in place of failed keeper', { keeperId, twinId: row.id });
+        return row.id;
+      }
+      continue; // someone changed it meanwhile; try the next
+    }
+    const { error: e3 } = await sb.rpc('fail_twin' as never, { p_twin: row.id, p_result: r, p_reason: parkReason(r) } as never);
+    if (e3) throw new Error(`fail_twin failed for ${row.id}: ${(e3 as { message: string }).message}`);
+    out.twinsFailed++;
+  }
+  return null;
+}
+
 export interface RecheckOptions {
   supabase?: Sb;
   /** Max questions this run (env RECHECK_MAX); default unlimited (usage governor / deadline stop it). */
@@ -102,7 +153,7 @@ export async function runRecheckAgent(
   const max = opts.max ?? Infinity;
   const conc = Math.max(1, Math.min(8, opts.concurrency ?? 4));
   const maxDefer = opts.maxConsecutiveDeferred ?? 12;
-  const out: RecheckOutcome = { passed: 0, parked: 0, deferred: 0, stopReason: null, usageStop: false };
+  const out: RecheckOutcome = { passed: 0, parked: 0, deferred: 0, stopReason: null, usageStop: false, twinsPromoted: 0, twinsFailed: 0 };
   const skip = new Set<string>(); // deferred this run: don't retry until next run
   let started = 0;
   let deferStreak = 0;
@@ -140,6 +191,12 @@ export async function runRecheckAgent(
             else {
               out.parked++;
               log('info', 'Recheck parked question', { questionId: q.id, failedAt: r.failed_at, reason: parkReason(r) });
+              try {
+                await tryTwins(sb, q.id, deps, out);
+              } catch (e) {
+                if (e instanceof UsageStopError) throw e;
+                log('warn', 'Twin fallback failed', { keeperId: q.id, error: e instanceof Error ? e.message : String(e) });
+              }
             }
           } catch (e) {
             if (e instanceof UsageStopError) {
