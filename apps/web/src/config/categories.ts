@@ -1,13 +1,14 @@
 // Every top-level (root) category in the DB + the virtual 'general' option. 2026-12-18: the four roots added by the
 // taxonomy work (language-and-words, politics, pop-culture, religion-and-mythology) were missing here, so players
 // could neither pick them nor suggest them under "Wrong?".
+// 2026-12-18 (Jamie): religion-and-mythology split into 'mythology' (slug renamed) + new root 'religion'.
 // If a slug here does not match the DB, the RPC will return zero rows -- keep in sync.
 
 import type { LucideIcon } from 'lucide-react';
 import {
   LayoutGrid, Atom, Landmark, Globe, Clapperboard, Music,
   Gamepad2, Trophy, UtensilsCrossed, BookOpen, Palette, Cpu, TreePine,
-  Languages, Vote, Star, Sparkles,
+  Languages, Vote, Star, Sparkles, HandHeart,
 } from 'lucide-react';
 
 export type CategoryOption = { slug: string; label: string; icon: LucideIcon };
@@ -29,7 +30,8 @@ export const CATEGORY_OPTIONS: readonly CategoryOption[] = [
   { slug: 'language-and-words', label: 'Language and Words', icon: Languages },
   { slug: 'politics', label: 'Politics', icon: Vote },
   { slug: 'pop-culture', label: 'Pop Culture', icon: Star },
-  { slug: 'religion-and-mythology', label: 'Religion and Mythology', icon: Sparkles },
+  { slug: 'mythology', label: 'Mythology', icon: Sparkles },
+  { slug: 'religion', label: 'Religion', icon: HandHeart },
 ];
 
 export const CATEGORY_MAP = new Map(CATEGORY_OPTIONS.map((c) => [c.slug, c]));
