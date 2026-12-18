@@ -1,0 +1,76 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pub quiz — sub-category picker mockup (999.24)</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,sans-serif;background:#fafafa;color:#171717}
+.wrap{max-width:560px;margin:0 auto;padding:16px 16px 120px}
+h1{font-size:22px;margin:4px 0 14px}
+.card{background:#fff;border:1px solid #e5e5e5;border-radius:12px;margin-bottom:16px;overflow:hidden}
+.ch{display:flex;align-items:center;gap:8px;padding:14px 16px;border-bottom:1px solid #eee;font-weight:600}
+.ch .sp{flex:1}.muted{color:#737373;font-weight:400;font-size:14px}
+.back{border:0;background:#f5f5f5;border-radius:8px;padding:6px 10px;font-size:15px;font-weight:600}
+.crumb{font-size:13px;color:#737373;padding:8px 16px 0}
+.row{display:flex;align-items:stretch;border-bottom:1px solid #f0f0f0;min-height:54px}
+.row:last-child{border-bottom:0}
+.tick{flex:1;display:flex;align-items:center;gap:12px;border:0;background:none;padding:0 16px;font-size:16px;text-align:left;color:inherit}
+.box{width:22px;height:22px;border:2px solid #a3a3a3;border-radius:5px;flex:none;display:grid;place-items:center;color:#fff;font-size:15px}
+.on .box{background:#171717;border-color:#171717}
+.on{font-weight:600}
+.n{margin-left:auto;color:#737373;font-variant-numeric:tabular-nums;font-size:14px}
+.arrow{width:56px;border:0;border-left:1px solid #f0f0f0;background:none;font-size:22px;color:#525252}
+.arrow:active,.tick:active{background:#f5f5f5}
+.diff{display:flex;flex-wrap:wrap;gap:8px;padding:14px 16px}
+.pill{border:2px solid #d4d4d4;background:#fff;border-radius:8px;padding:9px 14px;font-size:15px;font-weight:500}
+.pill.on{border-color:#171717;background:#171717;color:#fff}
+.pill:disabled{opacity:.35}
+.note{padding:0 16px 14px;font-size:13px;color:#737373}
+.bar{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid #e5e5e5;padding:12px 16px calc(12px + env(safe-area-inset-bottom))}
+.play{display:block;width:100%;max-width:528px;margin:0 auto;border:0;border-radius:10px;background:#171717;color:#fff;font-size:17px;font-weight:600;padding:15px}
+.play small{display:block;font-weight:400;font-size:13px;opacity:.75;margin-top:2px}
+.mock{font-size:12px;color:#a3a3a3;text-align:center;margin-top:8px}
+</style></head><body><div class="wrap">
+<h1>Pub Quiz</h1>
+<div class="card"><div id="cats"></div></div>
+<div class="card"><div class="ch">Difficulty</div><div class="diff" id="diff"></div><div class="note" id="dnote"></div></div>
+<div class="mock">Mockup only · live category counts 2026-12-18 · subs under 10 Qs hidden</div>
+</div>
+<div class="bar"><button class="play" id="play"></button></div>
+<script>
+const ROWS=/*DATA*/[];
+const by={},kids={};
+for(const [slug,name,parent,n] of ROWS){by[slug]={slug,name,parent,n};(kids[parent||'']??=[]).push(slug)}
+// drop children whose parent was hidden
+const TOP=(kids['']||[]).filter(s=>s!=='general'&&s!=='general-knowledge');
+let path=[];            // stack of slugs; [] = top level
+let picked=new Set();   // empty = "All"
+let diff='Mixed';
+const here=()=>path.at(-1)||'';
+const list=()=>here()?(kids[here()]||[]).filter(s=>by[s]):TOP;
+const label=s=>by[s].name;
+function go(slug){path.push(slug);picked=new Set();render()}
+function back(){path.pop();picked=new Set();render()}
+function toggle(s){
+  if(s==='*'){picked=new Set()}
+  else{picked.has(s)?picked.delete(s):picked.add(s);if(picked.size===list().length)picked=new Set()}
+  render()}
+function esc(t){return t.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
+function render(){
+  const L=list(),all=picked.size===0,h=here();
+  const total=all?(h?by[h].n:/*TOTAL*/0):[...picked].reduce((a,s)=>a+by[s].n,0);
+  let html='';
+  if(h){html+=`<div class="ch"><button class="back" onclick="back()">‹ Back</button><span class="sp">${esc(label(h))}</span><span class="muted">${total} Qs</span></div>`;
+        html+=`<div class="crumb">${['All categories',...path.map(label)].map(esc).join(' › ')}</div>`}
+  else html+=`<div class="ch"><span class="sp">Categories</span><span class="muted">${total} Qs</span></div>`;
+  const allName=h?`All ${label(h)}`:'All categories';
+  html+=`<div class="row ${all?'on':''}"><button class="tick" onclick="toggle('*')"><span class="box">${all?'✓':''}</span>${esc(allName)}</button></div>`;
+  for(const s of L){const on=picked.has(s),hasKids=(kids[s]||[]).some(k=>by[k]);
+    html+=`<div class="row ${on?'on':''}"><button class="tick" onclick="toggle('${s}')"><span class="box">${on?'✓':''}</span>${esc(label(s))}<span class="n">${by[s].n}</span></button>${hasKids?`<button class="arrow" onclick="go('${s}')" aria-label="Open ${esc(label(s))}">›</button>`:'<span style="width:56px;flex:none"></span>'}</div>`}
+  document.getElementById('cats').innerHTML=html;
+  const locked=!!h;if(locked)diff='Mixed';
+  document.getElementById('diff').innerHTML=['Mixed','Easy','Medium','Hard'].map(d=>`<button class="pill ${diff===d?'on':''}" ${locked&&d!=='Mixed'?'disabled':''} onclick="diff='${d}';render()">${d}</button>`).join('');
+  document.getElementById('dnote').textContent=locked?'Sub-category quizzes are Mixed difficulty for now.':'';
+  const what=all?allName:(picked.size===1?label([...picked][0]):`${picked.size} categories`);
+  document.getElementById('play').innerHTML=`Play<small>${esc(what)} · ${diff}</small>`;
+}
+render();
+</script></body></html>
