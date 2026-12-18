@@ -10,6 +10,10 @@ import { loadRules, renderGuidanceBlock } from '../lib/owner-guidance.js';
 import { getEligibleCategoriesOrdered } from '../lib/category-selection.js';
 import { assertGeneralKnowledge, assertNoGeneralKnowledgeInExtras, GENERAL_KNOWLEDGE_SLUG } from '../lib/general-knowledge-guard.js';
 import { resolveSlugsToIds, listUsableSlugs } from '../lib/categories.js';
+import { block } from '../lib/data-block.js';
+import { CANDIDATE_LIMIT, dedupBatch, duplicateReason, type Candidate } from '../lib/fact-dedup.js';
+import type { FactTag } from '../lib/fact-tags.js';
+import type { TypedSupabaseClient } from '../lib/supabase.js';
 
 export interface AgentResult {
   processed: number;
@@ -145,6 +149,38 @@ Example question object:
 }
 
 const DEDUP_CAP = 20;
+const COVERED_FACTS_CAP = 60;
+
+// The two dedup RPCs (migration 00047) are not in the generated types; call them through a loose signature.
+type RpcFn = (fn: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { message: string } | null }>;
+const rpc = (sb: TypedSupabaseClient): RpcFn => (sb.rpc as unknown as RpcFn).bind(sb);
+
+export async function fetchFactCandidates(sb: TypedSupabaseClient, tag: FactTag, exclude: string[] = []): Promise<Candidate[]> {
+  const { data, error } = await rpc(sb)('fact_candidates', { p_entities: tag.fact_entities, p_exclude: exclude, p_limit: CANDIDATE_LIMIT });
+  if (error) throw new Error(error.message);
+  return ((data ?? []) as Array<Record<string, unknown>>).map((r) => ({
+    fact_key: String(r.fact_key),
+    n: Number(r.n),
+    example_id: r.example_id ? String(r.example_id) : null,
+    example_text: String(r.example_text ?? ''),
+    example_answer: String(r.example_answer ?? ''),
+  }));
+}
+
+/** "Facts already covered" block for the writer (fails open to '' — the gate still catches repeats). */
+export async function coveredFactsSection(sb: TypedSupabaseClient, categoryId: string): Promise<string> {
+  let data: unknown;
+  try {
+    const r = await rpc(sb)('category_top_facts', { p_category: categoryId, p_limit: COVERED_FACTS_CAP });
+    if (r.error) return '';
+    data = r.data;
+  } catch {
+    return '';
+  }
+  if (!Array.isArray(data) || data.length === 0) return '';
+  const lines = (data as Array<{ fact_key: string; n: number }>).map((r) => `${r.fact_key} (${r.n} questions)`);
+  return `\n\nFacts this category ALREADY covers (subject | relation | object). Do NOT write a question whose answer tests any of these facts, reversed or reworded — pick fresh facts instead:\n${block(newToken(), 'covered facts', lines.join('\n'))}`;
+}
 const QUESTIONS_PER_CATEGORY = 5;
 
 export async function runQuestionsAgent(
@@ -156,6 +192,7 @@ export async function runQuestionsAgent(
 
   let processed = 0;
   let failed = 0;
+  let duplicates = 0;
 
   log('info', 'Questions Agent starting');
 
@@ -212,6 +249,7 @@ export async function runQuestionsAgent(
       if (existingQuestionTexts.length > 0) {
         dedupSection = `\n\nExisting questions to avoid (do NOT create similar questions):\n${existingQuestionTexts.map((q, i) => `${i + 1}. ${q}`).join('\n')}`;
       }
+      dedupSection += await coveredFactsSection(supabase, category.id);
 
       // Total count for this category — single COUNT query through question_categories
       // is cheaper than fetching every row.
@@ -260,8 +298,40 @@ export async function runQuestionsAgent(
         continue;
       }
 
+      // Step 4b: one-fact-per-question gate (fails closed: untagged/unjudged questions are dropped).
+      const gate = await dedupBatch(parsedBatch.questions, {
+        call: (o) => callGoverned(o, tokenAccumulator, gov),
+        model: config.claudeModelDedup ?? 'sonnet',
+        candidates: (t) => fetchFactCandidates(supabase, t),
+      });
+      for (const f of gate.failed) {
+        log('warn', 'dedup gate could not clear question, dropped', { questionText: f.item.question_text, reason: f.reason });
+        failed++;
+      }
+      for (const d of gate.duplicates) {
+        // Kept as a rejected row (no categories) so the gate's decisions can be audited.
+        const { error: dErr } = await supabase.from('questions').insert({
+          source_id: null,
+          question_text: d.item.question_text,
+          correct_answer: d.item.correct_answer,
+          distractors: d.item.distractors,
+          explanation: d.item.explanation,
+          verification_score: 0,
+          status: 'rejected',
+          parked_reason: duplicateReason(d),
+          fact_key: d.tag.fact_key,
+          fact_entities: d.tag.fact_entities,
+          fact_tagged_at: new Date().toISOString(),
+          fact_tag_model: config.claudeModelDedup ?? 'sonnet',
+        } as never);
+        if (dErr) log('warn', 'could not record duplicate', { error: dErr.message });
+        duplicates++;
+        log('info', 'Rejected duplicate fact', { questionText: d.item.question_text, fact: d.tag.fact_key, of: d.of.fact_key, how: d.how });
+      }
+      const tagOf = new Map(gate.accepted.map((a) => [a.item, a.tag]));
+
       // Step 5: Validate and insert each question
-      for (const question of parsedBatch.questions) {
+      for (const { item: question } of gate.accepted) {
         try {
           if (question.distractors.length !== 3) {
             log('warn', 'Question has wrong number of distractors', {
@@ -430,6 +500,10 @@ export async function runQuestionsAgent(
               explanation: question.explanation,
               verification_score: 0,
               status: 'pending',
+              fact_key: tagOf.get(question)!.fact_key,
+              fact_entities: tagOf.get(question)!.fact_entities,
+              fact_tagged_at: new Date().toISOString(),
+              fact_tag_model: config.claudeModelDedup ?? 'sonnet',
             } as never)
             .select('id')
             .single();
@@ -489,9 +563,9 @@ export async function runQuestionsAgent(
     }
   }
 
-  log('info', 'Questions Agent completed', { processed, failed });
+  log('info', 'Questions Agent completed', { processed, failed, duplicates });
 
-  if (processed === 0 && failed > 0) {
+  if (processed === 0 && failed > 0 && duplicates === 0) {
     throw new Error(`All ${failed} questions failed to process`);
   }
 

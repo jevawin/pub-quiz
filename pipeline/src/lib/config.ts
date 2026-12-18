@@ -23,6 +23,8 @@ export interface PipelineConfig {
   claudeModelAudit: string;
   /** Rule-sweep judge: a cheap model (many small batches). */
   claudeModelSweep: string;
+  /** One-fact-per-question gate (tagging + "same fact?" judge). Optional so test configs need not set it. */
+  claudeModelDedup?: string;
   /** Moving aliases only, never pinned model ids. */
   taxonomyAssessModel: string;
   taxonomyClassifyModel: string;
@@ -71,6 +73,7 @@ export function loadConfig(): PipelineConfig {
     claudeModelVerification: 'sonnet',
     claudeModelAudit: 'opus',
     claudeModelSweep: process.env.ADMIN_SWEEP_MODEL || 'haiku',
+    claudeModelDedup: process.env.DEDUP_MODEL || 'sonnet',
     taxonomyAssessModel: process.env.TAXONOMY_ASSESS_MODEL || 'opus',
     taxonomyClassifyModel: process.env.TAXONOMY_CLASSIFY_MODEL || 'sonnet',
     enableTaxonomy: process.env.ENABLE_TAXONOMY === '1',

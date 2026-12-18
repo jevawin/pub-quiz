@@ -22,6 +22,25 @@ vi.mock('../../src/lib/logger.js', () => ({
   log: vi.fn(),
 }));
 
+// The one-fact gate is unit-tested in src/lib/__tests__/fact-dedup.test.ts; here it accepts everything unless a
+// test overrides it (dedupState.duplicateTexts marks questions as duplicates).
+const dedupState = vi.hoisted(() => ({ duplicateTexts: new Set<string>() }));
+vi.mock('../../src/lib/fact-dedup.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/lib/fact-dedup.js')>();
+  return {
+    ...actual,
+    dedupBatch: vi.fn(async (items: Array<{ question_text: string }>) => {
+      const tag = (i: number) => ({ id: String(i), fact_key: `fact ${i} | is | test`, fact_entities: [`e${i}`] });
+      const of = { fact_key: 'old | fact | here', n: 3, example_id: 'q-old', example_text: 'Old?', example_answer: 'Old' };
+      return {
+        accepted: items.map((item, i) => ({ item, tag: tag(i) })).filter(({ item }) => !dedupState.duplicateTexts.has(item.question_text)),
+        duplicates: items.map((item, i) => ({ item, tag: tag(i), of, how: 'exact' as const })).filter(({ item }) => dedupState.duplicateTexts.has(item.question_text)),
+        failed: [],
+      };
+    }),
+  };
+});
+
 vi.mock('../../src/lib/category-selection.js', () => ({
   getEligibleCategoriesOrdered: vi.fn(),
 }));
@@ -218,6 +237,7 @@ describe('Questions Agent', () => {
   beforeEach(async () => {
     vi.resetAllMocks();
     vi.resetModules();
+    dedupState.duplicateTexts.clear();
     mockSupabase = createMockSupabase();
     mockClaude = {
       respond: vi.fn().mockResolvedValue(createMockClaudeResponse(validQuestions)),
@@ -307,9 +327,24 @@ describe('Questions Agent', () => {
     expect(mockSupabase.insertCalls.length).toBeGreaterThan(0);
     for (const call of mockSupabase.insertCalls) {
       const data = call.data as any;
+      if (call.table !== 'questions') continue;
       expect(data.status).toBe('pending');
       expect(data.verification_score).toBe(0);
     }
+  });
+
+  it('one-fact gate: a duplicate is stored as rejected with its reason, never as pending; accepted ones carry their fact', async () => {
+    dedupState.duplicateTexts.add(validQuestions[1].question_text);
+    const { runQuestionsAgent } = await import('../../src/agents/questions.js');
+    const res = await runQuestionsAgent(makeConfig(), makeTokenAccumulator(), mockGov);
+    const qInserts = mockSupabase.insertCalls.filter((c) => c.table === 'questions').map((c) => c.data as any);
+    const dup = qInserts.filter((d) => d.question_text === validQuestions[1].question_text);
+    expect(dup).toHaveLength(1);
+    expect(dup[0].status).toBe('rejected');
+    expect(dup[0].parked_reason).toMatch(/^duplicate fact \[exact\]: old \| fact \| here/);
+    const ok = qInserts.filter((d) => d.question_text === validQuestions[0].question_text);
+    expect(ok.every((d) => d.status === 'pending' && typeof d.fact_key === 'string' && Array.isArray(d.fact_entities))).toBe(true);
+    expect(res.processed).toBeGreaterThan(0);
   });
 
   it('inserts questions with source_id null (generated from knowledge)', async () => {
