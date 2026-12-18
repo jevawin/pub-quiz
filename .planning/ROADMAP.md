@@ -589,6 +589,32 @@ The 4-row trigger on `question_categories` enforces the cap (D-15).
 
 **Plans:** 0 plans
 
+### Phase 999.24: Sub-category quizzes — drill-down picker (DESIGN AGREED 2026-12-18)
+
+**Goal:** Let players run a quiz on a sub-category (e.g. Science › Chemistry + Physics), at any depth of the tree.
+
+**Design (Jamie, 2026-12-18) — keep it simple, levels are NOT interchangeable:**
+- Picker shows ONE level at a time. Each category is a full-width row: tick box + name + count; a right arrow only if it has children (pattern like the admin page).
+- Tap row = tick. Tap arrow = drill into that category; only its children show (siblings hidden). Header shows the path + Back.
+- A quiz is EITHER a top-level quiz OR a quiz within one parent — never a mix of levels. Selection = ticked siblings under the current parent.
+- Every level has "All" (same as the top level's): entering Science starts on "All Science", so you can press Play straight away.
+- Drilling in or going Back resets the selection to "All" at the new level.
+- Sub-category quizzes are Mixed difficulty only (difficulty locked, short note shown). Top level keeps Easy/Medium/Hard.
+- Hide any sub-category with < 10 questions.
+
+**Why Mixed-only for subs:** 7,038 published Qs are tagged at a 3rd-level cat with no row at its 2nd-level parent (measured 2026-12-18), so 2nd-level difficulty bands would fall back to the leaf's score. Mixed (0..100) ignores the score. Backfilling those rows later unlocks Easy/Medium/Hard for subs.
+
+**Already works server-side (read from 00054, not yet tested with a sub slug):** `count_available_questions` and `random_published_questions_excluding` accept any slug, walk the subtree, and prefer the chosen-cat row's score.
+
+**Work:**
+1. New RPC: child categories + published-Q counts for a parent (or roots) — one call per level, anon-safe (RLS/grants per 00045 rule).
+2. Setup picker rewrite (drill-down, All, back/reset, Mixed lock, < 10 hidden).
+3. `?cat=` deep links validated against the DB list, not `config/categories.ts`.
+4. Play/End screens show the sub-category name.
+5. Later: backfill missing 2nd-level rows, then enable difficulty bands for subs.
+
+**Plans:** 0 plans
+
 ## C3. Adding new items
 
 When new feedback or prototype-iteration ideas surface during testing, add them here:
