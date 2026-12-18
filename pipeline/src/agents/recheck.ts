@@ -42,18 +42,20 @@ export interface RecheckOutcome {
   /** Twins (parked same-target questions) re-checked after their keeper failed: promoted / failed. */
   twinsPromoted: number;
   twinsFailed: number;
+  /** Fun facts written for questions that had none (taken from the web stage's source). */
+  funFactsAdded: number;
 }
 
 type Sb = ReturnType<typeof createSupabaseClient>;
 
-export async function recheckOne(q: CheckQuestion, deps: ThreeSourceDeps): Promise<RecheckResult> {
+export async function recheckOne(q: CheckQuestion, deps: ThreeSourceDeps, opts: { wantFunFact?: boolean } = {}): Promise<RecheckResult> {
   const r: RecheckResult = { version: RECHECK_VERSION, pass: false, failed_at: null };
   r.own = await checkOwn(q, deps);
   if (!r.own.ok) {
     r.failed_at = 'own';
     return r;
   }
-  r.web = await checkWeb(q, deps);
+  r.web = await checkWeb(q, deps, opts);
   if (!r.web.ok) {
     r.failed_at = 'web';
     return r;
@@ -70,7 +72,10 @@ export function parkReason(r: RecheckResult): string {
 /** Writes one verdict. Only touches a row that is still published (an admin may have acted meanwhile). */
 export async function recordRecheck(sb: Sb, id: string, r: RecheckResult, now = new Date()): Promise<void> {
   const base = { rechecked_at: now.toISOString(), recheck_result: r };
-  const patch = r.pass ? base : { ...base, status: 'parked', parked_reason: parkReason(r) };
+  // A passing question that had no fun fact gets the one the web stage took from its source (asked only then).
+  const patch = r.pass
+    ? r.web?.fun_fact ? { ...base, fun_fact: r.web.fun_fact } : base
+    : { ...base, status: 'parked', parked_reason: parkReason(r) };
   const { error } = (await (sb
     .from('questions')
     .update(patch as never)
@@ -153,7 +158,7 @@ export async function runRecheckAgent(
   const max = opts.max ?? Infinity;
   const conc = Math.max(1, Math.min(8, opts.concurrency ?? 4));
   const maxDefer = opts.maxConsecutiveDeferred ?? 12;
-  const out: RecheckOutcome = { passed: 0, parked: 0, deferred: 0, stopReason: null, usageStop: false, twinsPromoted: 0, twinsFailed: 0 };
+  const out: RecheckOutcome = { passed: 0, parked: 0, deferred: 0, stopReason: null, usageStop: false, twinsPromoted: 0, twinsFailed: 0, funFactsAdded: 0 };
   const skip = new Set<string>(); // deferred this run: don't retry until next run
   let started = 0;
   let deferStreak = 0;
@@ -170,6 +175,14 @@ export async function runRecheckAgent(
       out.stopReason = 'bank fully re-checked';
       break;
     }
+    // Which of these have no fun fact (recheck_queue does not return it). Fails open: no ask, no harm.
+    const noFun = new Set<string>();
+    try {
+      const { data: ff } = await (sb.from('questions').select('id, fun_fact').in('id', rows.map((r) => r.id)) as unknown as Promise<{ data: Array<{ id: string; fun_fact: string | null }> | null }>);
+      for (const x of ff ?? []) if (!x.fun_fact || !x.fun_fact.trim()) noFun.add(x.id);
+    } catch {
+      /* fun facts are optional */
+    }
     let next = 0;
     await Promise.all(
       Array.from({ length: conc }, async () => {
@@ -184,8 +197,9 @@ export async function runRecheckAgent(
             fact_entities: row.fact_entities,
           };
           try {
-            const r = await recheckOne(q, deps);
+            const r = await recheckOne(q, deps, { wantFunFact: noFun.has(q.id) });
             await recordRecheck(sb, q.id, r);
+            if (r.pass && r.web?.fun_fact) out.funFactsAdded++;
             deferStreak = 0;
             if (r.pass) out.passed++;
             else {

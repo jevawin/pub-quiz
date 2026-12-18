@@ -11,7 +11,7 @@ const acc = {} as never;
 const gov = {} as never;
 
 const asRow = (id: string) => ({ id, question_text: `Q ${id}`, correct_answer: `A ${id}`, distractors: ['x', 'y', 'z'], fact_entities: null });
-function fakeSb(rows: Array<{ id: string }>, twins: Record<string, string[]> = {}) {
+function fakeSb(rows: Array<{ id: string }>, twins: Record<string, string[]> = {}, noFun: string[] = []) {
   const updates: Array<{ id: string; data: any; statusGuard: string | undefined }> = [];
   const done = new Set<string>();
   const promoted: Array<[string, string]> = [];
@@ -26,6 +26,9 @@ function fakeSb(rows: Array<{ id: string }>, twins: Record<string, string[]> = {
       return { data: rows.filter((r) => !done.has(r.id)).slice(0, a.p_limit).map((r) => asRow(r.id)), error: null };
     }),
     from: () => ({
+      select: () => ({
+        in: (_k: string, ids: string[]) => Promise.resolve({ data: ids.map((id) => ({ id, fun_fact: noFun.includes(id) ? null : 'has one' })), error: null }),
+      }),
       update: (data: any) => ({
         eq: (_k: string, id: string) => ({
           eq: (_k2: string, v: string) => {
@@ -130,5 +133,29 @@ describe('recheck agent', () => {
     const r = await runRecheckAgent(cfg, acc, gov, { supabase: sb, call: caller({ k: [false, true], t1: new Error('down'), t2: [true, true] }), concurrency: 1 });
     expect(r).toMatchObject({ parked: 1, twinsPromoted: 0, twinsFailed: 0, deferred: 0 });
     expect(sb.promoted).toEqual([]);
+  });
+  it('asks the web stage for a fun fact ONLY when the question has none, and stores it on a pass', async () => {
+    const { sb, updates } = fakeSb([{ id: 'a' }, { id: 'b' }], {}, ['a']);
+    const systems: Record<string, string> = {};
+    const call = vi.fn(async (o: { prompt: string; system: string; webSearch?: boolean }) => {
+      const id = /Q (\w+)/.exec(o.prompt)![1];
+      if (o.webSearch) systems[id] = o.system;
+      const ff = o.webSearch ? 'The answer was nearly called something else entirely, according to the museum that holds the original.' : undefined;
+      return { text: JSON.stringify({ is_correct: true, score: 3, reason: 'ok', source_url: o.webSearch ? 'https://britannica.com/x' : null, fun_fact: ff }) } as never;
+    });
+    const r = await runRecheckAgent(cfg, acc, gov, { supabase: sb, call, concurrency: 1 });
+    expect(r.funFactsAdded).toBe(1);
+    expect(systems.a).toMatch(/has NO fun fact yet/);
+    expect(systems.b).not.toMatch(/has NO fun fact yet/);
+    const by = Object.fromEntries(updates.map((u) => [u.id, u.data]));
+    expect(by.a.fun_fact).toMatch(/museum/);
+    expect(by.b.fun_fact).toBeUndefined();
+  });
+
+  it('a too-short or link-laden fun fact is dropped', async () => {
+    const { cleanFunFact } = await import('../../src/lib/three-source.js');
+    expect(cleanFunFact('Short.')).toBeNull();
+    expect(cleanFunFact('See https://example.com for a surprisingly long and detailed story about this.')).toBeNull();
+    expect(cleanFunFact('  The croissant only became a French icon in the 19th century, long after the Viennese kipferl.  ')).toMatch(/^The croissant/);
   });
 });

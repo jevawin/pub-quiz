@@ -39,10 +39,11 @@ async function main(): Promise<void> {
   const { data: hid } = await db.from('questions').select('id, status').in('id', ['1f3cefbd-d44c-4b29-bba0-a03dcae7a7e0', 'f614a08b-baf0-457f-b43b-4a5e97f43633', 'd8ce8c9b-7cfb-4cf0-bf4a-954cb5524c85', '7a4e596e-9e65-4118-bd60-17b3780e1831']);
   console.log('HIDDEN', (hid ?? []).map((r) => r.status).join(','));
 
-  const { data: open, error } = await db.from('question_feedback').select('id, question_id, feedback_text, questions(status)').is('resolved_at', null);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- question_feedback is not in the generated types
+  const { data: open, error } = await (db as any).from('question_feedback').select('id, question_id, feedback_text, questions(status)').is('resolved_at', null);
   if (error) throw new Error(error.message);
   let n = 0;
-  for (const f of open ?? []) {
+  for (const f of (open ?? []) as Array<{ id: string; question_id: string; feedback_text: string }>) {
     const status = (f as unknown as { questions: { status: string } }).questions?.status;
     let note: string | null = null;
     if (KEEP_OPEN_QUESTIONS.has(f.question_id)) note = null;
@@ -53,7 +54,7 @@ async function main(): Promise<void> {
     note = `review 2026-12-18: ${note}`;
     n++;
     if (dry) { console.log('WOULD', f.question_id.slice(0, 8), note); continue; }
-    const { error: e2 } = await db.from('question_feedback').update({ resolved_at: new Date().toISOString(), resolved_note: note } as never).eq('id', f.id).is('resolved_at', null);
+    const { error: e2 } = await (db as any).from('question_feedback').update({ resolved_at: new Date().toISOString(), resolved_note: note } as never).eq('id', f.id).is('resolved_at', null);
     if (e2) throw new Error(e2.message);
   }
   console.log(dry ? 'WOULD RESOLVE' : 'RESOLVED', n, 'of', (open ?? []).length);

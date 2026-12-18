@@ -71,6 +71,8 @@ export interface SourceVerdict {
   score: number;
   reason: string;
   refs?: string[];
+  /** Web stage only, when asked (question had no fun fact): one surprising detail from the source it relied on. */
+  fun_fact?: string;
 }
 
 export interface ThreeSourceResult {
@@ -108,6 +110,7 @@ const VerdictSchema = z.object({
   score: z.number().int().min(0).max(3),
   reason: z.string(),
   source_url: z.string().nullable().optional(),
+  fun_fact: z.string().nullable().optional(),
 });
 
 export function questionBlock(q: CheckQuestion, token: string): string {
@@ -134,6 +137,18 @@ export function nonWikiUrl(raw: string | null | undefined): string | null {
   return u.toString().slice(0, 500);
 }
 
+/** A usable fun fact: plain text, 40-280 chars, not a restatement marker. Anything else is dropped. */
+export function cleanFunFact(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const t = raw.replace(/\s+/g, ' ').trim();
+  if (t.length < 40 || t.length > 280) return null;
+  if (/https?:\/\/|<[a-z]/i.test(t)) return null;
+  return t;
+}
+
+export const FUN_FACT_ASK = `
+This question has NO fun fact yet. If the source you relied on states a genuinely surprising, memorable detail that is related to the question but NOT the answer itself (players see it after answering), also return it as "fun_fact": one or two plain sentences, under 280 characters, British English, stated only if that source says it. Otherwise "fun_fact": null. Never invent one.`;
+
 /** Parse a verdict; null if the reply is not the JSON we asked for. */
 export function parseVerdict(text: string, needUrl = false): SourceVerdict | null {
   let v: z.infer<typeof VerdictSchema>;
@@ -146,7 +161,10 @@ export function parseVerdict(text: string, needUrl = false): SourceVerdict | nul
   if (needUrl) {
     const url = nonWikiUrl(v.source_url ?? null);
     if (!url) return { ok: false, score: 0, reason: `no usable non-Wikipedia source (${reason})`.slice(0, 300) };
-    return { ok: v.is_correct && v.score >= PASS_SCORE, score: v.score, reason, refs: [url] };
+    const out: SourceVerdict = { ok: v.is_correct && v.score >= PASS_SCORE, score: v.score, reason, refs: [url] };
+    const ff = cleanFunFact(v.fun_fact);
+    if (ff) out.fun_fact = ff;
+    return out;
   }
   return { ok: v.is_correct && v.score >= PASS_SCORE, score: v.score, reason };
 }
@@ -217,13 +235,18 @@ export async function checkWikipedia(q: CheckQuestion, deps: ThreeSourceDeps): P
   return { ...v, refs: texts.map((t) => t.title) };
 }
 
-export async function checkWeb(q: CheckQuestion, deps: ThreeSourceDeps): Promise<SourceVerdict> {
-  return ask(
+export async function checkWeb(q: CheckQuestion, deps: ThreeSourceDeps, opts: { wantFunFact?: boolean } = {}): Promise<SourceVerdict> {
+  const system = opts.wantFunFact
+    ? WEB_SYSTEM.replace('"source_url": "https://... the non-Wikipedia page you relied on, or null"}', '"source_url": "https://... the non-Wikipedia page you relied on, or null", "fun_fact": "... or null"}') + FUN_FACT_ASK
+    : WEB_SYSTEM;
+  const v = await ask(
     deps,
     'web',
-    { model: deps.webModel, system: WEB_SYSTEM, prompt: `Find a non-Wikipedia source and check this question.\n\n${questionBlock(q, newToken())}`, webSearch: true, timeoutMs: 600_000 },
+    { model: deps.webModel, system, prompt: `Find a non-Wikipedia source and check this question.\n\n${questionBlock(q, newToken())}`, webSearch: true, timeoutMs: 600_000 },
     true,
   );
+  if (!opts.wantFunFact) delete v.fun_fact;
+  return v;
 }
 
 export async function threeSourceCheck(q: CheckQuestion, deps: ThreeSourceDeps, opts: { allStages?: boolean } = {}): Promise<ThreeSourceResult> {
