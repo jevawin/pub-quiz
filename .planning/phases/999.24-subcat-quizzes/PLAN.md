@@ -19,7 +19,9 @@ that subtree, count ≈ the mockup's count. If not → stop and re-plan.
 - `category_children(p_parent_slug text)` → `slug, name, question_count, has_children` for the parent's direct children.
   `question_count` = distinct PUBLISHED questions in the child's subtree. `has_children` = has ≥1 child with count ≥ 10.
 - `category_trail(p_slug text)` → the slug's ancestors root→self (`slug, name`), for deep links + the header path.
-- Both `stable security definer`, `set search_path = public`; `grant execute … to anon, authenticated`. No new tables
+- `count_seen_in_category(p_slug text, p_ids uuid[])` → how many of the device's seen IDs are in that subtree
+  (seen IDs live only in localStorage `pq_seen_questions`, so the server must do the category match).
+- All three `stable security definer`, `set search_path = public`; `grant execute … to anon, authenticated`. No new tables
   (00045 rule). Check `get_advisors security` after applying.
 - Hide-under-10 is done CLIENT-side (constant `SUBCAT_MIN_QUESTIONS = 10`) so it can be tuned without a migration.
 - Integration test in `rls.integration.test.ts` style: anon can call both; counts > 0 for `science`.
@@ -48,6 +50,12 @@ State `{ path: {slug,name}[], picked: Set<string> }` (empty `picked` = "All").
 - Pool warning stays above the cards. Privacy line + "played and hidden / Clear memory" stay in the page.
 - "Trivia Quiz" → "Pub Quiz" in the Setup `<h1>` and `index.html` `<title>`.
 
+## Task 4b — Per-level "played" line (Jamie, 2026-12-18) (~20 min)
+- The "N questions played and hidden" line counts only the level you're in: "30 played in Science & Maths"
+  (top level = all, as today). Uses `count_seen_in_category` with the current parent slug (or the picked slugs?
+  → decided: the LEVEL, i.e. the parent you're inside). Refetch on drill/back and after Clear memory.
+- "Clear memory" scope: see open question below.
+
 ## Task 5 — Deep links (~20 min)
 - `?cat=` may now hold sub slugs. Validate against the DB: roots via `isValidCategory`; anything else via
   `category_trail`. All slugs must share one parent, else fall back to All. Opens the picker at that level.
@@ -62,6 +70,9 @@ State `{ path: {slug,name}[], picked: Set<string> }` (empty `picked` = "All").
 ## Task 7 — Docs (~10 min)
 ROADMAP 999.24 status + this file's outcome; pub-quiz memory note; take down `quiz-preview.evawin.uk`
 (`scripts/cf-preview.py --delete`, on the Opti) once Jamie has seen the real preview.
+
+## Open question for Jamie
+- Inside a level, does "Clear memory" clear only that level's played questions, or everything?
 
 ## Later (not this phase)
 - Backfill the missing 2nd-level rows (7,038 Qs, measured 2026-12-18) → then allow Easy/Medium/Hard for subs.
