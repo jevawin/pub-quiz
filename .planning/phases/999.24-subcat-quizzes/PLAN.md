@@ -54,7 +54,9 @@ State `{ path: {slug,name}[], picked: Set<string> }` (empty `picked` = "All").
 - The "N questions played and hidden" line counts only the level you're in: "30 played in Science & Maths"
   (top level = all, as today). Uses `count_seen_in_category` with the current parent slug (or the picked slugs?
   → decided: the LEVEL, i.e. the parent you're inside). Refetch on drill/back and after Clear memory.
-- "Clear memory" scope: see open question below.
+- "Clear memory" clears EVERYTHING (as today) — Jamie 2026-12-18. Inside a sub level it first asks to confirm:
+  "This clears all N played questions, not just Science & Maths. Clear all?" [Cancel] [Clear all].
+  At top level, also confirm ("Clear all N played questions?").
 
 ## Task 5 — Deep links (~20 min)
 - `?cat=` may now hold sub slugs. Validate against the DB: roots via `isValidCategory`; anything else via
@@ -70,9 +72,6 @@ State `{ path: {slug,name}[], picked: Set<string> }` (empty `picked` = "All").
 ## Task 7 — Docs (~10 min)
 ROADMAP 999.24 status + this file's outcome; pub-quiz memory note; take down `quiz-preview.evawin.uk`
 (`scripts/cf-preview.py --delete`, on the Opti) once Jamie has seen the real preview.
-
-## Open question for Jamie
-- Inside a level, does "Clear memory" clear only that level's played questions, or everything?
 
 ## Later (not this phase)
 - Backfill the missing 2nd-level rows (7,038 Qs, measured 2026-12-18) → then allow Easy/Medium/Hard for subs.
