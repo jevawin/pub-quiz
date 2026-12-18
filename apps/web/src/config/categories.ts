@@ -14,7 +14,7 @@ export type CategoryOption = { slug: string; label: string; icon: LucideIcon };
 
 export const CATEGORY_OPTIONS: readonly CategoryOption[] = [
   { slug: 'general', label: 'General', icon: LayoutGrid },
-  { slug: 'science', label: 'Science', icon: Atom },
+  { slug: 'science', label: 'Science & Maths', icon: Atom },
   { slug: 'history', label: 'History', icon: Landmark },
   { slug: 'geography', label: 'Geography', icon: Globe },
   { slug: 'movies-and-tv', label: 'Movies and TV', icon: Clapperboard },
