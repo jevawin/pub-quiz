@@ -589,7 +589,7 @@ The 4-row trigger on `question_categories` enforces the cap (D-15).
 
 **Plans:** 0 plans
 
-### Phase 999.24: Sub-category quizzes — drill-down picker (BUILT 2026-12-18 on branch `subcat-quizzes`, awaiting Jamie's OK to merge)
+### Phase 999.24: Sub-category quizzes — drill-down picker (LIVE 2026-12-18, squash `6545cca`)
 
 **Goal:** Let players run a quiz on a sub-category (e.g. Science › Chemistry + Physics), at any depth of the tree.
 

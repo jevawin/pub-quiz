@@ -88,7 +88,7 @@ ROADMAP 999.24 status + this file's outcome; pub-quiz memory note; take down `qu
 - Verified on the branch preview (headless, 390×844): top level, Science › Chemistry → Play loads 10 Chemistry Qs,
   3rd level (Literature › Detective Novels), Back resets to All, `?cat=chemistry,physics` deep link, Clear-all confirm. No page errors.
 - Preview alias: https://subcat-quizzes-quiz.jevawin.workers.dev
-- NOT done: merge to main (needs Jamie's OK); take down quiz-preview.evawin.uk after that.
+- MERGED to main 2026-12-18 (squash 6545cca, Jamie OK); live check on quiz.evawin.uk passed; quiz-preview.evawin.uk taken down.
 - Later in the same session (Jamie's preview feedback): full-width rows (count + chevron right), tighter card padding,
   '&' for ' and ' in display names, 26 long names shortened (00059, also skips hidden cats in the picker),
   level total in the All row, single-child levels pickable (no collapse-to-All), Play breadcrumb
