@@ -594,8 +594,8 @@ The 4-row trigger on `question_categories` enforces the cap (D-15).
 **Goal:** Let players run a quiz on a sub-category (e.g. Science › Chemistry + Physics), at any depth of the tree.
 
 **Design (Jamie, 2026-12-18) — keep it simple, levels are NOT interchangeable:**
-- Picker shows ONE level at a time. Each category is a full-width row: tick box + name + count; a right arrow only if it has children (pattern like the admin page).
-- Tap row = tick. Tap arrow = drill into that category; only its children show (siblings hidden). Header shows the path + Back.
+- Picker shows ONE level at a time, using the EXISTING pill design (tick icon + category icon + label + count, wrapped pills, same colours) — not a full-width menu. A pill with children gets a right chevron inside it, with NO divider line before it.
+- Tap pill = tick. Tap chevron = drill into that category; only its children show (siblings hidden). Card header shows the path + Back. Sub-cats have no icons of their own (reuse the root's icon or none — decide in build).
 - A quiz is EITHER a top-level quiz OR a quiz within one parent — never a mix of levels. Selection = ticked siblings under the current parent.
 - Every level has "All" (same as the top level's): entering Science starts on "All Science", so you can press Play straight away.
 - Drilling in or going Back resets the selection to "All" at the new level.
@@ -606,9 +606,15 @@ The 4-row trigger on `question_categories` enforces the cap (D-15).
 
 **Already works server-side (read from 00054, not yet tested with a sub slug):** `count_available_questions` and `random_published_questions_excluding` accept any slug, walk the subtree, and prefer the chosen-cat row's score.
 
+**Layout changes agreed with the picker (Jamie, 2026-12-18, after the functional mockup at quiz-preview.evawin.uk):**
+- ONE floating Play button fixed at the bottom; remove the top Play button (and its duplicate summary line).
+- The live quiz description ("All categories · Mixed · 10 questions", or e.g. "Chemistry · Mixed · 10 questions") moves INTO the floating button as a sub-line.
+- Rename "Trivia Quiz" → "Pub Quiz" (Setup heading + index.html `<title>`).
+- Otherwise keep the current design: header icon, intro text, cards, difficulty pills + icons, question-count pills, privacy line, "played and hidden / Clear memory" line.
+
 **Work:**
 1. New RPC: child categories + published-Q counts for a parent (or roots) — one call per level, anon-safe (RLS/grants per 00045 rule).
-2. Setup picker rewrite (drill-down, All, back/reset, Mixed lock, < 10 hidden).
+2. Setup picker rewrite (drill-down in the existing pills, All, back/reset, Mixed lock, < 10 hidden) + floating Play button with the description sub-line + Pub Quiz rename.
 3. `?cat=` deep links validated against the DB list, not `config/categories.ts`.
 4. Play/End screens show the sub-category name.
 5. Later: backfill missing 2nd-level rows, then enable difficulty bands for subs.
