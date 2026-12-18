@@ -312,3 +312,28 @@ describe('fetchCountsByRootCategory', () => {
     await expect(fetchCountsByRootCategory()).rejects.toEqual({ message: 'DB error' });
   });
 });
+
+describe('withCategoryTrails (999.24)', () => {
+  const q = (id: string, scope?: string) => ({
+    id, question_text: 'x', options: ['a', 'b', 'c', 'd'], correctIndex: 0,
+    explanation: null, fun_fact: null, category_slug: 'science', scope_slug: scope,
+  });
+
+  it('attaches trails by question id using each question scope', async () => {
+    rpc.mockReset();
+    rpc.mockResolvedValueOnce({ data: [{ question_id: 'q1', trail: ['Science & Maths', 'Chemistry'] }], error: null });
+    const { withCategoryTrails } = await import('./questions');
+    const out = await withCategoryTrails([q('q1', 'chemistry'), q('q2', 'chemistry')]);
+    expect(rpc).toHaveBeenCalledWith('question_trails', { p_ids: ['q1', 'q2'], p_scopes: ['chemistry', 'chemistry'] });
+    expect(out[0]!.category_trail).toEqual(['Science & Maths', 'Chemistry']);
+    expect(out[1]!.category_trail).toBeUndefined();
+  });
+
+  it('returns questions unchanged on error', async () => {
+    rpc.mockReset();
+    rpc.mockRejectedValueOnce(new Error('network'));
+    const { withCategoryTrails } = await import('./questions');
+    const input = [q('q1', 'chemistry')];
+    expect(await withCategoryTrails(input)).toEqual(input);
+  });
+});

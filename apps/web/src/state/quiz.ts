@@ -6,6 +6,10 @@ export type LoadedQuestion = {
   explanation: string | null;
   fun_fact: string | null;
   category_slug: string;
+  /** Slug the question was fetched for (the picked category, or its root for "All"). 999.24. */
+  scope_slug?: string;
+  /** Breadcrumb names root → deepest category within scope, e.g. ['Science & Maths','Chemistry']. 999.24. */
+  category_trail?: string[];
 };
 
 export type AnswerRecord = {

@@ -19,8 +19,12 @@ const { mockFetchRandomQuestions, mockRecordQuestionPlay, mockRecordQuizSession,
 
 vi.mock('@/lib/questions', () => ({
   fetchRandomQuestions: mockFetchRandomQuestions,
+  withCategoryTrails: async (q: unknown) => q,
   fetchCountsByRootCategory: vi.fn().mockResolvedValue({}),
   countAvailableQuestions: vi.fn().mockResolvedValue(100),
+  fetchCategoryChildren: vi.fn().mockResolvedValue([]),
+  fetchCategoryTrail: vi.fn().mockResolvedValue([]),
+  countSeenInCategory: vi.fn().mockResolvedValue(0),
 }));
 
 vi.mock('@/lib/plays', () => ({
@@ -78,7 +82,7 @@ describe('Happy path: setup → play → done', () => {
     renderApp();
 
     // --- Setup screen ---
-    expect(screen.getByRole('heading', { name: /trivia quiz/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /pub quiz/i })).toBeInTheDocument();
 
     // Click Play
     const playButton = screen.getAllByRole('button', { name: /play/i })[0]!;

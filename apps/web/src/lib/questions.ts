@@ -42,6 +42,7 @@ export type RpcRow = {
   fun_fact: string | null;
   category_id: string;
   category_slug: string;
+  fetched_for?: string;
 };
 
 /**
@@ -83,6 +84,7 @@ function toLoadedQuestion(r: RpcRow): LoadedQuestion {
     explanation: r.explanation,
     fun_fact: r.fun_fact ?? null,
     category_slug: r.category_slug ?? 'general',
+    scope_slug: r.fetched_for && r.fetched_for !== 'general' ? r.fetched_for : r.category_slug ?? undefined,
   };
 }
 
@@ -173,7 +175,9 @@ export async function fetchRandomQuestions(
   const overFetch = n * 2;
   const perCombo = Math.max(1, Math.ceil(overFetch / slugs.length) + 2);
   const batches = await Promise.all(
-    slugs.map((slug) => fetchForRange(min, max, slug, perCombo, excludeIds)),
+    slugs.map((slug) =>
+      fetchForRange(min, max, slug, perCombo, excludeIds).then((rows) => rows.map((r) => ({ ...r, fetched_for: slug }))),
+    ),
   );
 
   // No silent stale-repeat fallback: if the unseen pool is too small, return a
@@ -197,4 +201,54 @@ export async function fetchRandomQuestions(
 
   if (unique.length === 0) throw new Error('No questions found — try a different category or difficulty');
   return unique.map(toLoadedQuestion);
+}
+
+// Phase 999.24 (2026-12-18): drill-down picker data (migration 00058).
+export type CategoryChild = { slug: string; name: string; question_count: number; has_children: boolean };
+export type TrailRow = { depth: number; slug: string; name: string; parent_slug: string | null };
+
+/** Direct children of a category with published-question counts (whole subtree). */
+export async function fetchCategoryChildren(parentSlug: string): Promise<CategoryChild[]> {
+  const { data, error } = await supabase.rpc('category_children', { p_parent_slug: parentSlug });
+  if (error) throw error;
+  return (data ?? []) as CategoryChild[];
+}
+
+/** Ancestors of a category, root first, ending with the category itself. Empty if unknown. */
+export async function fetchCategoryTrail(slug: string): Promise<TrailRow[]> {
+  const { data, error } = await supabase.rpc('category_trail', { p_slug: slug });
+  if (error) throw error;
+  return (data ?? []) as TrailRow[];
+}
+
+/** How many of this device's played questions sit under a category ('general' = all). */
+export async function countSeenInCategory(slug: string): Promise<number> {
+  const ids = getSeenIds();
+  if (ids.length === 0) return 0;
+  const { data, error } = await supabase.rpc('count_seen_in_category', { p_slug: slug, p_ids: ids });
+  if (error) throw error;
+  return (data as number) ?? 0;
+}
+
+/**
+ * Attach a breadcrumb trail to each question (999.24). Never throws: on any failure the
+ * questions come back unchanged and Play falls back to the root category label.
+ */
+export async function withCategoryTrails(questions: LoadedQuestion[]): Promise<LoadedQuestion[]> {
+  try {
+    const qs = questions.filter((q) => q.scope_slug);
+    if (qs.length === 0) return questions;
+    const { data, error } = await supabase.rpc('question_trails', {
+      p_ids: qs.map((q) => q.id),
+      p_scopes: qs.map((q) => q.scope_slug),
+    });
+    if (error || !Array.isArray(data)) return questions;
+    const byId = new Map<string, string[]>();
+    for (const row of data as { question_id: string; trail: string[] }[]) {
+      if (row && Array.isArray(row.trail) && row.trail.length > 0) byId.set(row.question_id, row.trail);
+    }
+    return questions.map((q) => (byId.has(q.id) ? { ...q, category_trail: byId.get(q.id) } : q));
+  } catch {
+    return questions;
+  }
 }

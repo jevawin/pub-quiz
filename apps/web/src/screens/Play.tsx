@@ -270,31 +270,32 @@ export function Play() {
       </div>
 
       <Card>
-        <CardHeader>
+        <CardHeader className="px-4">
           {(() => {
             const cat = findCategory(question.category_slug);
             const CatIcon = cat.icon;
-            const catLabel = cat.label;
+            // 999.24: breadcrumb root › … › deepest category; '&' for ' and ' like the picker.
+            const catLabel = question.category_trail && question.category_trail.length > 0
+              ? question.category_trail.map((n) => n.replace(/ and /gi, ' & ')).join(' › ')
+              : cat.label;
             return (
-              <div className="flex items-center text-base text-neutral-500 mb-2">
-                <span className="inline-flex items-center gap-1">
-                  <CatIcon className="h-4 w-4" />
-                  {catLabel}
-                  <button
-                    onClick={() => setShowRecategorise(true)}
-                    className="ml-1 text-blue-600 underline underline-offset-2 text-base hover:text-blue-800"
-                  >
-                    Wrong?
-                  </button>
-                </span>
-              </div>
+              <p className="text-base text-neutral-500 mb-2">
+                <CatIcon className="mr-1 inline h-4 w-4 align-[-2px]" />
+                {catLabel}{' '}
+                <button
+                  onClick={() => setShowRecategorise(true)}
+                  className="ml-1 text-blue-600 underline underline-offset-2 text-base hover:text-blue-800"
+                >
+                  Wrong?
+                </button>
+              </p>
             );
           })()}
           <CardTitle className="text-xl leading-relaxed">
             {question.question_text}
           </CardTitle>
         </CardHeader>
-        <CardContent>
+        <CardContent className="px-3">
           {state.phase === 'playing' && (
             <div className="space-y-2">
               {question.options.map((option, i) => {

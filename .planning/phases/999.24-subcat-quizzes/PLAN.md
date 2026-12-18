@@ -28,7 +28,7 @@ that subtree, count ≈ the mockup's count. If not → stop and re-plan.
 
 ## Task 2 — Picker state as a pure module `lib/picker.ts` + unit tests (~30 min)
 State `{ path: {slug,name}[], picked: Set<string> }` (empty `picked` = "All").
-- `toggle(slug)`; ticking every visible item collapses back to All; unticking the last = All.
+- `toggle(slug)`; unticking the last = All. (Ticking every item does NOT collapse to All — removed 2026-12-18: single-child levels became unpickable, and the parent can hold more Qs than its children.)
 - `drillInto(node)` / `back()` both reset `picked` to All.
 - `quizSlugs(state)` = picked slugs, or `[parentSlug]` when All inside a level, or `['general']` at top-level All.
 - `difficultyLocked(state)` = `path.length > 0` (Mixed only for subs).
@@ -76,3 +76,20 @@ ROADMAP 999.24 status + this file's outcome; pub-quiz memory note; take down `qu
 ## Later (not this phase)
 - Backfill the missing 2nd-level rows (7,038 Qs, measured 2026-12-18) → then allow Easy/Medium/Hard for subs.
 - Lucide icon mapping per sub-category, custom SVGs only for gaps.
+
+## Outcome (2026-12-18)
+- Task 0 PASSED (anon): `chemistry` → 47 rows, all in its subtree; `agatha-christie` (3rd level) → 74.
+- 00058 applied via MCP; anon-tested: Science children match the mockup counts; trail + seen-count correct.
+  Advisors: the 3 new functions show as "anon can execute SECURITY DEFINER" — intended, same as the quiz RPCs;
+  they expose only category names + published-question counts.
+- Front-end on branch `subcat-quizzes`: `lib/picker.ts` (7 unit tests), Setup rewrite, 9 new Setup tests,
+  stale "Science" label tests fixed, e2e updated. Suite: 197 pass; 1 FAILS that predates this work
+  (`Play.test.tsx` "Lock In confirms…": explanation text not found — Play.tsx changed earlier on 2026-12-18; not touched here).
+- Verified on the branch preview (headless, 390×844): top level, Science › Chemistry → Play loads 10 Chemistry Qs,
+  3rd level (Literature › Detective Novels), Back resets to All, `?cat=chemistry,physics` deep link, Clear-all confirm. No page errors.
+- Preview alias: https://subcat-quizzes-quiz.jevawin.workers.dev
+- NOT done: merge to main (needs Jamie's OK); take down quiz-preview.evawin.uk after that.
+- Later in the same session (Jamie's preview feedback): full-width rows (count + chevron right), tighter card padding,
+  '&' for ' and ' in display names, 26 long names shortened (00059, also skips hidden cats in the picker),
+  level total in the All row, single-child levels pickable (no collapse-to-All), Play breadcrumb
+  root › … › deepest category in scope (00060 `question_trails`) + Play card padding matches the picker.

@@ -589,7 +589,7 @@ The 4-row trigger on `question_categories` enforces the cap (D-15).
 
 **Plans:** 0 plans
 
-### Phase 999.24: Sub-category quizzes — drill-down picker (DESIGN AGREED 2026-12-18)
+### Phase 999.24: Sub-category quizzes — drill-down picker (BUILT 2026-12-18 on branch `subcat-quizzes`, awaiting Jamie's OK to merge)
 
 **Goal:** Let players run a quiz on a sub-category (e.g. Science › Chemistry + Physics), at any depth of the tree.
 
@@ -618,6 +618,20 @@ The 4-row trigger on `question_categories` enforces the cap (D-15).
 3. `?cat=` deep links validated against the DB list, not `config/categories.ts`.
 4. Play/End screens show the sub-category name.
 5. Later: backfill missing 2nd-level rows, then enable difficulty bands for subs.
+
+**Plans:** 0 plans
+
+### Phase 999.25: Category descriptions drive the nightlies (BACKLOG — Jamie 2026-12-18)
+
+**Idea:** every category gets a description of what belongs in it (scope, what's in/out, audience). The pipeline reads the DESCRIPTION, not the name, so display names can be short (999.24 shortened 25 names to fit a phone row, e.g. eponyms › "Clothing").
+
+**Measured 2026-12-18:** `categories.description` already exists; 241 of 864 filled (written by the category agent when it creates a category). Only `agents/category.ts` writes it; the question / calibrator / recheck / taxonomy prompts do not read it (grep). 45 categories are hidden (`hidden_at`).
+
+**Work (to design):**
+1. Backfill descriptions for the other ~620 (subscription-run, tool-isolated, reviewed in batches like the category review).
+2. Feed name + parent path + description into the generation, calibrator, recheck and weekly taxonomy prompts (descriptions are written by us, but treat as data in the prompt like everything else).
+3. A rule: when the taxonomy review renames or moves a category, it updates the description too.
+4. Optional: show the description on the picker (long-press / info) — decide later.
 
 **Plans:** 0 plans
 
