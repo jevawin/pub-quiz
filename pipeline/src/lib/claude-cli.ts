@@ -18,6 +18,10 @@ import { fileURLToPath } from 'node:url';
 import { parseRateLimitEvent, type RateLimitInfo } from './usage.js';
 
 const SETTINGS = fileURLToPath(new URL('../../config/claude-isolated-settings.json', import.meta.url));
+// Same deny list minus WebSearch, plus allow WebSearch — for the three-source fact-check's web source ONLY.
+// Probed 2026-12-18 on the Opti (sonnet): refused `crontab -l` and a secrets.env read, tool list = WebSearch only.
+// Search results are untrusted text: callers must treat the reply as data and never act on it.
+const WEBSEARCH_SETTINGS = fileURLToPath(new URL('../../config/claude-websearch-settings.json', import.meta.url));
 const NEUTRAL_SYSTEM = 'You are a helpful assistant.';
 const DEFAULT_TIMEOUT_MS = 600_000;
 
@@ -26,6 +30,8 @@ export interface ClaudeCallOptions {
   system?: string;
   prompt: string;
   timeoutMs?: number;
+  /** true = the WebSearch-only posture (WEBSEARCH_SETTINGS). Anything else = no tools at all. */
+  webSearch?: boolean;
 }
 
 export interface ClaudeCallResult {
@@ -80,7 +86,7 @@ export async function callClaude(
     '-p', '--model', opts.model,
     '--output-format', 'stream-json', '--verbose',
     '--restricted', '--strict-mcp-config',
-    '--settings', SETTINGS,
+    '--settings', opts.webSearch === true ? WEBSEARCH_SETTINGS : SETTINGS,
     '--no-session-persistence',
     '--system-prompt', opts.system ?? NEUTRAL_SYSTEM,
   ];

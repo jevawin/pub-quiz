@@ -79,6 +79,16 @@ describe('isolated settings file', () => {
   });
 });
 
+describe('websearch settings file', () => {
+  it('is the isolated deny list minus WebSearch, allowing ONLY WebSearch', () => {
+    const f = new URL('../../../config/claude-websearch-settings.json', import.meta.url);
+    const j = JSON.parse(readFileSync(f, 'utf8'));
+    expect(j.permissions.deny).toEqual(EXPECTED_DENY.filter((t) => t !== 'WebSearch'));
+    expect(j.permissions.allow).toEqual(['WebSearch']);
+    expect(Object.keys(j)).toEqual(['permissions']);
+  });
+});
+
 describe('callClaude', () => {
   const savedEnv = { ...process.env };
   afterEach(() => {
@@ -112,6 +122,15 @@ describe('callClaude', () => {
     expect(a[a.indexOf('--system-prompt') + 1]).toBe('SYS');
     expect(a.join(' ')).not.toContain('SECRET-PROMPT');
     expect(cap.stdin).toBe('SECRET-PROMPT');
+  });
+
+  it('uses the isolated settings unless webSearch === true', async () => {
+    const a = fake((c) => ok(c));
+    await callClaude({ model: 'haiku', prompt: 'x' }, a.spawnFn);
+    expect(a.cap.args![a.cap.args!.indexOf('--settings') + 1]).toMatch(/claude-isolated-settings\.json$/);
+    const b = fake((c) => ok(c));
+    await callClaude({ model: 'haiku', prompt: 'x', webSearch: true }, b.spawnFn);
+    expect(b.cap.args![b.cap.args!.indexOf('--settings') + 1]).toMatch(/claude-websearch-settings\.json$/);
   });
 
   it('omitted system → neutral system prompt', async () => {

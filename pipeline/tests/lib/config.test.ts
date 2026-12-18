@@ -19,8 +19,8 @@ describe('loadConfig', () => {
     process.env.SUPABASE_SERVICE_ROLE_KEY = 'k';
     const c = loadConfig();
     expect(Object.keys(c).sort()).toEqual([
-      'categoryBatchSize', 'claudeModelAudit', 'claudeModelDedup', 'claudeModelGeneration', 'claudeModelSweep', 'claudeModelVerification',
-      'enableCategoryAgent', 'enableTaxonomy', 'knowledgeBatchSize', 'questionsBatchSize', 'relevanceThreshold',
+      'categoryBatchSize', 'claudeModelAudit', 'claudeModelDedup', 'claudeModelGeneration', 'claudeModelSweep', 'claudeModelVerification', 'claudeModelWebCheck',
+      'enableCategoryAgent', 'enableTaxonomy', 'factCheckMode', 'knowledgeBatchSize', 'questionsBatchSize', 'relevanceThreshold',
       'staleRunMs', 'supabaseServiceRoleKey', 'supabaseUrl', 'taxonomyAssessModel',
       'taxonomyClassifyModel', 'taxonomyMaxActionsCleanup', 'taxonomyMaxActionsWeekly',
       'taxonomyWeeklyBudgetShare', 'taxonomyWeeklyRehomeCategories', 'taxonomyWeeklyRoots',

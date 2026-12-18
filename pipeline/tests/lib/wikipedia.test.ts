@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { getArticleText, searchArticles } from '../../src/lib/wikipedia.js';
+import { getArticleText, searchArticles, wikiTiming } from '../../src/lib/wikipedia.js';
 
 const userAgent = 'TestAgent/1.0';
 
@@ -125,4 +125,30 @@ describe('Wikipedia helpers', () => {
       expect(url).toContain('formatversion=2');
     });
   });
+
+  describe('resilience (2026-12-18)', () => {
+    const resp = (status: number, body: unknown = {}) => ({ ok: status === 200, status, statusText: String(status), headers: new Headers(), json: vi.fn().mockResolvedValue(body) }) as unknown as Response;
+    it('retries 429 then succeeds', async () => {
+      Object.assign(wikiTiming, { retries: 2, baseBackoffMs: 1 });
+      const f = vi.spyOn(globalThis, 'fetch')
+        .mockResolvedValueOnce(resp(429))
+        .mockResolvedValueOnce(resp(200, { query: { search: [{ title: 'Penicillin' }] } }));
+      expect(await searchArticles('penicillin', userAgent, 1)).toEqual(['Penicillin']);
+      expect(f).toHaveBeenCalledTimes(2);
+      Object.assign(wikiTiming, { retries: 0, baseBackoffMs: 0 });
+    });
+    it('gives up after the retry budget and throws', async () => {
+      Object.assign(wikiTiming, { retries: 1, baseBackoffMs: 1 });
+      const f = vi.spyOn(globalThis, 'fetch').mockResolvedValue(resp(429));
+      await expect(searchArticles('x', userAgent, 1)).rejects.toThrow(/429/);
+      expect(f).toHaveBeenCalledTimes(2);
+      Object.assign(wikiTiming, { retries: 0, baseBackoffMs: 0 });
+    });
+    it('an error body with no query = no results, not a crash', async () => {
+      vi.spyOn(globalThis, 'fetch').mockResolvedValue(resp(200, { error: { code: 'ratelimited' } }));
+      expect(await searchArticles('x', userAgent, 1)).toEqual([]);
+      expect(await getArticleText('x', userAgent)).toBeNull();
+    });
+  });
 });
+

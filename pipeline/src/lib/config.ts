@@ -25,6 +25,10 @@ export interface PipelineConfig {
   claudeModelSweep: string;
   /** One-fact-per-question gate (tagging + "same fact?" judge). Optional so test configs need not set it. */
   claudeModelDedup?: string;
+  /** 'three-source' (default since 2026-12-18: own knowledge AND Wikipedia AND a non-Wikipedia web source) or 'legacy'. Optional for test configs. */
+  factCheckMode?: 'three-source' | 'legacy';
+  /** Model for the web-source check (it reads search results; sonnet is enough). */
+  claudeModelWebCheck?: string;
   /** Moving aliases only, never pinned model ids. */
   taxonomyAssessModel: string;
   taxonomyClassifyModel: string;
@@ -74,6 +78,8 @@ export function loadConfig(): PipelineConfig {
     claudeModelAudit: 'opus',
     claudeModelSweep: process.env.ADMIN_SWEEP_MODEL || 'haiku',
     claudeModelDedup: process.env.DEDUP_MODEL || 'sonnet',
+    factCheckMode: process.env.FACT_CHECK_MODE === 'legacy' ? 'legacy' : 'three-source',
+    claudeModelWebCheck: process.env.WEB_CHECK_MODEL || 'sonnet',
     taxonomyAssessModel: process.env.TAXONOMY_ASSESS_MODEL || 'opus',
     taxonomyClassifyModel: process.env.TAXONOMY_CLASSIFY_MODEL || 'sonnet',
     enableTaxonomy: process.env.ENABLE_TAXONOMY === '1',

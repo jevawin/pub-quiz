@@ -28,6 +28,7 @@ vi.mock('../../src/lib/wikipedia.js', () => ({
 
 function makeConfig(overrides: Partial<PipelineConfig> = {}): PipelineConfig {
   return {
+    factCheckMode: 'legacy', // this file covers the legacy path; three-source: tests/agents/fact-check-three-source.test.ts
     supabaseUrl: 'https://test.supabase.co',
     supabaseServiceRoleKey: 'test-service-key',
     categoryBatchSize: 5,

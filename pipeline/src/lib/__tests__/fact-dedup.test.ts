@@ -23,7 +23,7 @@ function deps(over: Partial<DedupDeps> & { judge?: string } = {}): DedupDeps & {
   return {
     call,
     model: 'sonnet',
-    candidates: async (t) => (t.fact_entities.includes('penicillin') ? [cand('alexander fleming | discovered | penicillin'), cand('alexander fleming | discovered | lysozyme', 'q2')] : []),
+    candidates: async (t: { fact_entities: string[] }) => (t.fact_entities.includes('penicillin') ? [cand('alexander fleming | discovered | penicillin'), cand('alexander fleming | discovered | lysozyme', 'q2')] : []),
     ...over,
   } as never;
 }

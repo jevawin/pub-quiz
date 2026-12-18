@@ -7,6 +7,8 @@ import { FactCheckBatchSchema } from '../lib/schemas.js';
 import { searchArticles, getArticleText } from '../lib/wikipedia.js';
 import { log } from '../lib/logger.js';
 import type { Database } from '../lib/database.types.js';
+import { CheckInfraError, combinedScore, threeSourceCheck, type CheckQuestion } from '../lib/three-source.js';
+import { wikiApi } from '../lib/wiki-api.js';
 
 type QuestionRow = Database['public']['Tables']['questions']['Row'];
 
@@ -96,6 +98,18 @@ export async function runFactCheckAgent(
     if (!typeMismatch) passedQuestions.push(question);
   }
 
+  if ((config.factCheckMode ?? 'three-source') === 'three-source') {
+    const r = await runThreeSource(supabase, config, tokenAccumulator, gov, passedQuestions);
+    processed += r.processed;
+    failed += r.failed;
+    log('info', 'Fact-Check Agent completed', { mode: 'three-source', processed, failed, deferred: r.deferred });
+    if (processed === 0 && failed === 0 && r.deferred > 0) {
+      throw new Error(`All ${r.deferred} three-source fact-checks hit infrastructure errors`);
+    }
+    return { processed, failed };
+  }
+
+  // LEGACY (FACT_CHECK_MODE=legacy): Wikipedia top-1 OR own knowledge.
   // Source 1: Wikipedia search verification
   const needsOwnKnowledge: QuestionRow[] = [];
 
@@ -253,4 +267,69 @@ Distractors: ${(question.distractors as string[]).join(', ')}`;
   }
 
   return { processed, failed };
+}
+
+/**
+ * Three-source gate (Jamie 2026-12-17): own knowledge AND Wikipedia AND a non-Wikipedia web source must all confirm.
+ * Pass -> verified (score = weakest source). Any "no" -> rejected with parked_reason naming the source.
+ * Infrastructure error -> left pending for a later night (not a "no"). Every verdict is stored in fact_check_sources.
+ */
+async function runThreeSource(
+  supabase: ReturnType<typeof createSupabaseClient>,
+  config: PipelineConfig,
+  tokenAccumulator: TokenAccumulator,
+  gov: UsageGovernor,
+  questions: QuestionRow[],
+): Promise<{ processed: number; failed: number; deferred: number }> {
+  const deps = {
+    call: (o: Parameters<typeof callGoverned>[0]) => callGoverned(o, tokenAccumulator, gov),
+    model: config.claudeModelAudit,
+    webModel: config.claudeModelWebCheck ?? 'sonnet',
+    wiki: wikiApi(config.wikipediaUserAgent),
+  };
+  let processed = 0;
+  let failed = 0;
+  let deferred = 0;
+  for (const question of questions) {
+    const q: CheckQuestion = {
+      id: question.id,
+      question_text: question.question_text,
+      correct_answer: question.correct_answer,
+      distractors: (question.distractors as string[]) ?? [],
+      fact_entities: question.fact_entities ?? null,
+    };
+    try {
+      const r = await threeSourceCheck(q, deps);
+      const now = new Date().toISOString();
+      if (r.pass) {
+        await (supabase.from('questions').update({
+          verification_score: combinedScore(r),
+          status: 'verified' as const,
+          fact_checked_at: now,
+          fact_check_sources: r,
+        } as never).eq('id', question.id) as unknown as Promise<{ error: { message: string } | null }>);
+        log('info', 'Question verified by all three sources', { questionId: question.id, score: combinedScore(r) });
+        processed++;
+      } else {
+        const why = r.failed_at ? r[r.failed_at]?.reason ?? '' : '';
+        await (supabase.from('questions').update({
+          verification_score: 0,
+          status: 'rejected' as const,
+          fact_checked_at: now,
+          fact_check_sources: r,
+          parked_reason: `fact-check failed [${r.failed_at}]: ${why}`.slice(0, 300),
+        } as never).eq('id', question.id) as unknown as Promise<{ error: { message: string } | null }>);
+        log('info', 'Question rejected by three-source check', { questionId: question.id, failedAt: r.failed_at, reason: why });
+        failed++;
+      }
+    } catch (err) {
+      if (err instanceof UsageStopError) throw err;
+      deferred++;
+      log(err instanceof CheckInfraError ? 'warn' : 'error', 'Three-source check could not complete; left pending', {
+        questionId: question.id,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+  return { processed, failed, deferred };
 }
