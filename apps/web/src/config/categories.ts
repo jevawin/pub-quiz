@@ -1,10 +1,13 @@
-// The 12 seed category slugs from supabase/seed.sql + the virtual 'general' option.
+// Every top-level (root) category in the DB + the virtual 'general' option. 2026-12-18: the four roots added by the
+// taxonomy work (language-and-words, politics, pop-culture, religion-and-mythology) were missing here, so players
+// could neither pick them nor suggest them under "Wrong?".
 // If a slug here does not match the DB, the RPC will return zero rows -- keep in sync.
 
 import type { LucideIcon } from 'lucide-react';
 import {
   LayoutGrid, Atom, Landmark, Globe, Clapperboard, Music,
   Gamepad2, Trophy, UtensilsCrossed, BookOpen, Palette, Cpu, TreePine,
+  Languages, Vote, Star, Sparkles,
 } from 'lucide-react';
 
 export type CategoryOption = { slug: string; label: string; icon: LucideIcon };
@@ -23,6 +26,10 @@ export const CATEGORY_OPTIONS: readonly CategoryOption[] = [
   { slug: 'art-and-design', label: 'Art and Design', icon: Palette },
   { slug: 'technology', label: 'Technology', icon: Cpu },
   { slug: 'nature-and-animals', label: 'Nature and Animals', icon: TreePine },
+  { slug: 'language-and-words', label: 'Language and Words', icon: Languages },
+  { slug: 'politics', label: 'Politics', icon: Vote },
+  { slug: 'pop-culture', label: 'Pop Culture', icon: Star },
+  { slug: 'religion-and-mythology', label: 'Religion and Mythology', icon: Sparkles },
 ];
 
 export const CATEGORY_MAP = new Map(CATEGORY_OPTIONS.map((c) => [c.slug, c]));
