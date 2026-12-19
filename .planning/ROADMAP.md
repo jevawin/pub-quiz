@@ -621,7 +621,7 @@ The 4-row trigger on `question_categories` enforces the cap (D-15).
 
 **Plans:** 0 plans
 
-### Phase 999.25: Category descriptions drive the nightlies (BACKLOG — Jamie 2026-12-18)
+### Phase 999.25: Category descriptions drive the nightlies (MOSTLY DONE 2026-12-18/19)
 
 **Idea:** every category gets a description of what belongs in it (scope, what's in/out, audience). The pipeline reads the DESCRIPTION, not the name, so display names can be short (999.24 shortened 25 names to fit a phone row, e.g. eponyms › "Clothing").
 
@@ -633,7 +633,11 @@ The 4-row trigger on `question_categories` enforces the cap (D-15).
 3. A rule: when the taxonomy review renames or moves a category, it updates the description too.
 4. Optional: show the description on the picker (long-press / info) — decide later.
 
-**Plans:** 0 plans
+**Done 2026-12-19:**
+- (1) 618 descriptions backfilled (Sonnet helpers, from path + 3 sample questions; spot-checked; only blanks filled) — 859/864 now have one (the 5 without are hidden). Undo list: `.planning/phases/999.25-category-descriptions/backfill-2026-12-18.json`.
+- (2) Generation prompt now gets `Path: Root › … › Name` + the description as a `category scope` DATA block, and asks for questions "about Name (path)" (`lib/category-context.ts`, fails open to the bare name; prompt unchanged when there is no extra context).
+- (3) The weekly review never renames; its `creates` now carry a one-sentence `description` that is written on create.
+- NOT wired: calibrator / recheck / taxonomy-assess prompts still see slugs/names only. Item 4 open.
 
 ## C3. Adding new items
 

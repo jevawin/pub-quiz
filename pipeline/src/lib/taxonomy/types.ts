@@ -28,7 +28,8 @@ export interface TaxTree {
 export interface TaxPlan {
   merges: { survivor: string; absorbed: string[]; why: string }[];
   hides: { slug: string; why: string }[];
-  creates: { slug: string; name: string; parent: string; why: string }[];
+  /** description (999.25, 2026-12-18): one sentence on what belongs in it; optional so older plans still parse. */
+  creates: { slug: string; name: string; parent: string; why: string; description?: string }[];
   rehomes: { questionId: string; from: string; to: string }[];
   duplicates: { keep: string; flag: string; why: string }[];
   /** Owner-only (admin page). Optional so the weekly review's plan literals need no change; never produced by assess. */
@@ -48,7 +49,8 @@ export const TaxPlanSchema: z.ZodType<TaxPlan, z.ZodTypeDef, unknown> = z.object
     .default([]),
   hides: z.array(z.object({ slug: z.string(), why: z.string().default('') })).default([]),
   creates: z
-    .array(z.object({ slug: z.string(), name: z.string(), parent: z.string(), why: z.string().default('') }))
+    .array(z.object({ slug: z.string(), name: z.string(), parent: z.string(), why: z.string().default(''),
+      description: z.string().optional().transform((d) => (d ?? '').replace(/\s+/g, ' ').trim().slice(0, 300) || undefined) }))
     .default([]),
   rehomes: z.array(z.object({ questionId: z.string(), from: z.string(), to: z.string() })).default([]),
   duplicates: z

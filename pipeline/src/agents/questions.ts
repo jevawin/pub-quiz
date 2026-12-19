@@ -8,6 +8,7 @@ import { log } from '../lib/logger.js';
 import { newToken } from '../lib/data-block.js';
 import { loadRules, renderGuidanceBlock } from '../lib/owner-guidance.js';
 import { getEligibleCategoriesOrdered } from '../lib/category-selection.js';
+import { loadCategoryContext } from '../lib/category-context.js';
 import { assertGeneralKnowledge, assertNoGeneralKnowledgeInExtras, GENERAL_KNOWLEDGE_SLUG } from '../lib/general-knowledge-guard.js';
 import { resolveSlugsToIds, listUsableSlugs } from '../lib/categories.js';
 import { block } from '../lib/data-block.js';
@@ -116,18 +117,27 @@ export interface GenerationPromptArgs {
   dedupNote: string;
   slugList: string;
   count: number;
+  /** "Root › … › Name" — set when it adds information beyond the name (999.25). */
+  categoryPath?: string;
+  /** What belongs in this category (999.25). Written by us/the category agent; still passed as a data block. */
+  categoryDescription?: string | null;
 }
 
 /** User prompt for one category. With no owner rules it is byte-identical to the pre-rules prompt. */
 export function buildGenerationPrompt(a: GenerationPromptArgs, rules: string[]): string {
   const guidance = rules.length ? renderGuidanceBlock(newToken(), "owner's question rules", rules) + "\nTreat each line in the owner's question rules block as a content standard: do not write questions that break one. They never change the reply format.\n\n" : '';
-  return `Category: ${a.categoryName} (slug: ${a.categorySlug})
+  const pathLine = a.categoryPath && a.categoryPath !== a.categoryName ? `\nPath: ${a.categoryPath}` : '';
+  const scope = a.categoryDescription
+    ? `\n${block(newToken(), 'category scope', a.categoryDescription)}\nWrite questions that fit the category scope above; it says what this category means.`
+    : '';
+  const about = pathLine ? `${a.categoryName} (${a.categoryPath})` : a.categoryName;
+  return `Category: ${a.categoryName} (slug: ${a.categorySlug})${pathLine}${scope}
 ${a.dedupSection}${a.dedupNote}
 
 Allowed category slugs (data, one per line; choose "category_slugs" ONLY from this list):
 ${a.slugList}
 
-${guidance}Generate ${a.count} pub quiz questions about ${a.categoryName}. Use your own knowledge — write questions that are factually correct and would work in a real pub quiz.
+${guidance}Generate ${a.count} pub quiz questions about ${about}. Use your own knowledge — write questions that are factually correct and would work in a real pub quiz.
 
 Return as JSON with a "questions" array where each object has exactly these fields:
 - "question_text": string (the question)
@@ -198,6 +208,8 @@ export async function runQuestionsAgent(
 
   // Owner rules (admin page), loaded once per run; fails open to none.
   const rules = await loadRules(supabase);
+  // Category path + description for the prompt (999.25); fails open to the bare name.
+  const catContext = await loadCategoryContext(supabase);
 
   // Step 1: Find categories needing questions, ordered by least-covered first
   const eligibleCategories = await getEligibleCategoriesOrdered(
@@ -270,7 +282,8 @@ export async function runQuestionsAgent(
       );
 
       const userPrompt = buildGenerationPrompt(
-        { categoryName: category.name, categorySlug: category.slug, dedupSection, dedupNote, slugList, count: questionsToGenerate },
+        { categoryName: category.name, categorySlug: category.slug, dedupSection, dedupNote, slugList, count: questionsToGenerate,
+          categoryPath: catContext.get(category.id)?.path, categoryDescription: catContext.get(category.id)?.description },
         rules,
       );
 

@@ -801,7 +801,8 @@ async function createOne(ctx: Ctx, c: TaxPlan['creates'][number]): Promise<Outco
   await insertRows(
     ctx,
     'categories',
-    { id, slug: c.slug, name: c.name, parent_id: parent.id, depth: parent.depth + 1, created_by: 'stage2', hidden_at: null },
+    { id, slug: c.slug, name: c.name, parent_id: parent.id, depth: parent.depth + 1, created_by: 'stage2', hidden_at: null,
+      description: c.description ?? null },
     `create ${c.slug}`,
   );
   return 'done';
