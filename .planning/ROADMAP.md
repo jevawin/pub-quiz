@@ -639,6 +639,16 @@ The 4-row trigger on `question_categories` enforces the cap (D-15).
 - (3) The weekly review never renames; its `creates` now carry a one-sentence `description` that is written on create.
 - NOT wired: calibrator / recheck / taxonomy-assess prompts still see slugs/names only. Item 4 open.
 
+### Phase 999.26: Distractors that suit the quiz you're in (BACKLOG — Jamie feedback 2026-12-19)
+
+**Problem:** in a sub-category quiz the general distractors give the answer away. "Which children's book begins 'Mr and Mrs Dursley, of number four, Privet Drive'?" offers Matilda / The BFG / Narnia — fine in an All quiz, trivially obvious in Literature › Harry Potter.
+
+**Idea:** a question can carry extra distractor sets keyed by category level; the quiz uses the set for the level being played (e.g. in the Harry Potter quiz: four HP books), falling back to the default set.
+
+**To design:** storage (per-question-category distractor sets vs a separate table), who writes them (nightly re-check adds in-category sets for questions in deep categories?), how difficulty scores change with the harder set, QA of the extra sets.
+
+**Plans:** 0 plans
+
 ## C3. Adding new items
 
 When new feedback or prototype-iteration ideas surface during testing, add them here:
