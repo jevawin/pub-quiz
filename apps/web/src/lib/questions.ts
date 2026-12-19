@@ -84,7 +84,8 @@ function toLoadedQuestion(r: RpcRow): LoadedQuestion {
     explanation: r.explanation,
     fun_fact: r.fun_fact ?? null,
     category_slug: r.category_slug ?? 'general',
-    scope_slug: r.fetched_for && r.fetched_for !== 'general' ? r.fetched_for : r.category_slug ?? undefined,
+    // 'general' = every root except General Knowledge (question_breadcrumbs, 00061), so an "All" quiz shows the real category.
+    scope_slug: r.fetched_for && r.fetched_for !== 'general' ? r.fetched_for : 'general',
   };
 }
 
@@ -238,16 +239,19 @@ export async function withCategoryTrails(questions: LoadedQuestion[]): Promise<L
   try {
     const qs = questions.filter((q) => q.scope_slug);
     if (qs.length === 0) return questions;
-    const { data, error } = await supabase.rpc('question_trails', {
+    const { data, error } = await supabase.rpc('question_breadcrumbs', {
       p_ids: qs.map((q) => q.id),
       p_scopes: qs.map((q) => q.scope_slug),
     });
     if (error || !Array.isArray(data)) return questions;
-    const byId = new Map<string, string[]>();
-    for (const row of data as { question_id: string; trail: string[] }[]) {
-      if (row && Array.isArray(row.trail) && row.trail.length > 0) byId.set(row.question_id, row.trail);
+    const byId = new Map<string, { trail: string[]; root: string | null }>();
+    for (const row of data as { question_id: string; trail: string[]; root_slug?: string | null }[]) {
+      if (row && Array.isArray(row.trail) && row.trail.length > 0) byId.set(row.question_id, { trail: row.trail, root: row.root_slug ?? null });
     }
-    return questions.map((q) => (byId.has(q.id) ? { ...q, category_trail: byId.get(q.id) } : q));
+    return questions.map((q) => {
+      const b = byId.get(q.id);
+      return b ? { ...q, category_trail: b.trail, ...(b.root ? { display_root_slug: b.root } : {}) } : q;
+    });
   } catch {
     return questions;
   }

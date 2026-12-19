@@ -272,7 +272,7 @@ export function Play() {
       <Card>
         <CardHeader className="px-4">
           {(() => {
-            const cat = findCategory(question.category_slug);
+            const cat = findCategory(question.display_root_slug ?? question.category_slug);
             const CatIcon = cat.icon;
             // 999.24: breadcrumb root › … › deepest category; '&' for ' and ' like the picker.
             const catLabel = question.category_trail && question.category_trail.length > 0

@@ -321,11 +321,12 @@ describe('withCategoryTrails (999.24)', () => {
 
   it('attaches trails by question id using each question scope', async () => {
     rpc.mockReset();
-    rpc.mockResolvedValueOnce({ data: [{ question_id: 'q1', trail: ['Science & Maths', 'Chemistry'] }], error: null });
+    rpc.mockResolvedValueOnce({ data: [{ question_id: 'q1', trail: ['Science & Maths', 'Chemistry'], root_slug: 'science' }], error: null });
     const { withCategoryTrails } = await import('./questions');
     const out = await withCategoryTrails([q('q1', 'chemistry'), q('q2', 'chemistry')]);
-    expect(rpc).toHaveBeenCalledWith('question_trails', { p_ids: ['q1', 'q2'], p_scopes: ['chemistry', 'chemistry'] });
+    expect(rpc).toHaveBeenCalledWith('question_breadcrumbs', { p_ids: ['q1', 'q2'], p_scopes: ['chemistry', 'chemistry'] });
     expect(out[0]!.category_trail).toEqual(['Science & Maths', 'Chemistry']);
+    expect(out[0]!.display_root_slug).toBe('science');
     expect(out[1]!.category_trail).toBeUndefined();
   });
 

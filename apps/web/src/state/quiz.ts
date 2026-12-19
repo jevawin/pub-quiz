@@ -10,6 +10,8 @@ export type LoadedQuestion = {
   scope_slug?: string;
   /** Breadcrumb names root → deepest category within scope, e.g. ['Science & Maths','Chemistry']. 999.24. */
   category_trail?: string[];
+  /** Root of category_trail, for the header icon (category_slug stays as recorded for analytics). */
+  display_root_slug?: string;
 };
 
 export type AnswerRecord = {
