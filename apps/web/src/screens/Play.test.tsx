@@ -34,6 +34,7 @@ const stubQuestions: LoadedQuestion[] = [
     options: ['London', 'Paris', 'Berlin', 'Madrid'],
     correctIndex: 1,
     explanation: 'Paris is the capital city of France.',
+    fun_fact: 'Paris has only one stop sign.',
     category_slug: 'geography',
   },
   {
@@ -109,7 +110,9 @@ describe('Play screen', () => {
     await waitFor(() => {
       expect(screen.getByText(/correct/i)).toBeInTheDocument();
     });
-    expect(screen.getByText('Paris is the capital city of France.')).toBeInTheDocument();
+    // Explanation is deliberately NOT rendered since 2f8022c (2026-04-26); the fun fact is.
+    expect(screen.queryByText('Paris is the capital city of France.')).not.toBeInTheDocument();
+    expect(screen.getByText('Paris has only one stop sign.')).toBeInTheDocument();
   });
 
   it('clicking Next records play and advances', async () => {
