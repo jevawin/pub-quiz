@@ -66,7 +66,7 @@ export function interleaveByCategory(rows: RpcRow[]): RpcRow[] {
   return out;
 }
 
-function toLoadedQuestion(r: RpcRow): LoadedQuestion {
+export function toLoadedQuestion(r: RpcRow): LoadedQuestion {
   const distractors = Array.isArray(r.distractors) ? r.distractors : [];
   const options = shuffle([r.correct_answer, ...distractors]);
   if (options.length !== 4) {
@@ -90,7 +90,7 @@ function toLoadedQuestion(r: RpcRow): LoadedQuestion {
 }
 
 /** Fetch rows for one score-range + category slug combo, excluding seen IDs server-side. */
-async function fetchForRange(
+export async function fetchForRange(
   scoreMin: number,
   scoreMax: number,
   categorySlug: string,

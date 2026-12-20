@@ -154,6 +154,7 @@ Build reusable Claude skills in `.claude/skills/` for local development use:
 - Scoreboard between rounds
 
 ### 3D: Multiplayer — Shared Screen
+- **Built 2026-12-20 as Head-to-head pass and play** — spec `docs/specs/2026-12-20-head-to-head.md`
 - One device acts as the display
 - Players buzz in or take turns
 - Simpler implementation — no networking, just local state

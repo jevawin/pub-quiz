@@ -3,6 +3,7 @@ import { createBrowserRouter, RouterProvider } from 'react-router-dom';
 import { Setup } from './screens/Setup';
 import { Play } from './screens/Play';
 import { End } from './screens/End';
+import { HeadToHead } from './screens/HeadToHead';
 
 const AdminTree = lazy(() => import('./screens/admin/AdminTree').then((m) => ({ default: m.AdminTree })));
 const AdminCategory = lazy(() => import('./screens/admin/AdminCategory').then((m) => ({ default: m.AdminCategory })));
@@ -15,6 +16,7 @@ const router = createBrowserRouter([
   { path: '/', element: <Setup /> },
   { path: '/play', element: <Play /> },
   { path: '/done', element: <End /> },
+  { path: '/h2h', element: <HeadToHead /> },
   { path: '/admin', element: <Suspense fallback={null}><AdminTree /></Suspense> },
   { path: '/admin/c/:slug', element: <Suspense fallback={null}><AdminCategory /></Suspense> },
   { path: '/admin/changes', element: <Suspense fallback={null}><AdminChanges /></Suspense> },

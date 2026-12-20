@@ -12,6 +12,8 @@ import {
   fetchCategoryTrail, countSeenInCategory, withCategoryTrails, type CategoryCounts, type CategoryChild,
 } from '@/lib/questions';
 import { totalPlayed, clearAll as clearSeenMemory } from '@/lib/seen-store';
+import { fetchHeadToHeadQuestions, readNames, writeNames, cleanNames, readMode, writeMode, type Mode } from '@/lib/h2h';
+import { Input } from '@/components/ui/input';
 import {
   initialPicker, toggle, selectAll, drillInto, back, quizSlugs, currentParent, isAll,
   difficultyLocked, effectiveDifficulty, describe, SUBCAT_MIN_QUESTIONS, type PickerState,
@@ -51,6 +53,13 @@ export function Setup() {
   const [children, setChildren] = useState<CategoryChild[] | null>(null);
   const [difficulty, setDifficulty] = useState<UiDifficulty>(DEFAULT_DIFFICULTY);
   const [count, setCount] = useState<QuestionCount>(DEFAULT_COUNT);
+  const [mode, setModeState] = useState<Mode>(() => readMode());
+  const [names, setNamesState] = useState<[string, string]>(() => readNames());
+  const setMode = (m: Mode) => { setModeState(m); writeMode(m); };
+  const setName = (i: 0 | 1, v: string) => setNamesState((n) => { const next: [string, string] = i === 0 ? [v, n[1]] : [n[0], v]; writeNames(next); return next; });
+  const h2h = mode === 'h2h';
+  /** Head-to-head needs a question per team per round. */
+  const need = h2h ? count * 2 : count;
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [memoryVersion, setMemoryVersion] = useState(0);
@@ -197,6 +206,11 @@ export function Setup() {
     setLoading(true);
     setError(null);
     try {
+      if (h2h) {
+        const set = await fetchHeadToHeadQuestions(quizDifficulty, slugs, count);
+        navigate('/h2h', { state: { names: cleanNames(names), rounds: set.rounds, reserves: set.reserves, startedAt: Date.now() } });
+        return;
+      }
       const questions = await withCategoryTrails(await fetchRandomQuestions(quizDifficulty, slugs, count));
       // Use the actual number of questions returned as the authoritative count
       // so End screens and progress show the real denominator, not the request.
@@ -226,9 +240,11 @@ export function Setup() {
   if (availableTotal !== null && availableUnseen !== null) {
     if (availableTotal === 0) {
       poolWarning = 'No questions match these filters yet. Try another category or difficulty.';
-    } else if (availableTotal < count) {
-      poolWarning = `Only ${availableTotal} question${availableTotal === 1 ? '' : 's'} match these filters — the quiz will be shorter.`;
-    } else if (availableUnseen < count) {
+    } else if (availableTotal < need) {
+      poolWarning = h2h
+        ? `Only ${availableTotal} question${availableTotal === 1 ? '' : 's'} match these filters — head-to-head needs ${need}, so the game will be shorter.`
+        : `Only ${availableTotal} question${availableTotal === 1 ? '' : 's'} match these filters — the quiz will be shorter.`;
+    } else if (availableUnseen < need) {
       poolWarning = `Only ${availableUnseen} unseen question${availableUnseen === 1 ? '' : 's'} left — some may repeat.`;
     }
   }
@@ -254,6 +270,34 @@ export function Setup() {
       {poolWarning && (
         <p className="mb-4 text-base text-amber-700">{poolWarning}</p>
       )}
+
+      <Card className="mb-6">
+        <CardHeader>
+          <CardTitle>Mode</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Mode">
+            {([['solo', 'Solo'], ['h2h', 'Head-to-head']] as const).map(([m, label]) => (
+              <button key={m} type="button" role="radio" aria-checked={mode === m} onClick={() => setMode(m)}
+                className={`${pillBase} px-4 py-2.5 ${mode === m ? pillOn : pillOff}`}>
+                {label}
+              </button>
+            ))}
+          </div>
+          {h2h && (
+            <div className="mt-4 space-y-3">
+              <p className="text-base text-neutral-600">
+                Two teams, one phone. Each team gets its own questions with the same mix of categories and difficulty.
+                Read the other team's question out loud and tap the answer they give. 1 point per right answer; a tie goes to sudden death.
+              </p>
+              <div className="flex gap-2">
+                <Input aria-label="Team 1 name" value={names[0]} maxLength={20} placeholder="Team A" onChange={(e) => setName(0, e.target.value)} />
+                <Input aria-label="Team 2 name" value={names[1]} maxLength={20} placeholder="Team B" onChange={(e) => setName(1, e.target.value)} />
+              </div>
+            </div>
+          )}
+        </CardContent>
+      </Card>
 
       <div ref={catCardRef} className="scroll-mt-2">
       <Card className="mb-6">
@@ -377,7 +421,7 @@ export function Setup() {
 
       <Card className="mb-6">
         <CardHeader>
-          <CardTitle>Number of questions</CardTitle>
+          <CardTitle>{h2h ? 'Questions per team' : 'Number of questions'}</CardTitle>
         </CardHeader>
         <CardContent>
           <div className="flex flex-wrap gap-2">
@@ -460,7 +504,7 @@ export function Setup() {
         >
           <span className="inline-flex items-center gap-2 text-lg font-semibold">
             <Play className="h-5 w-5 fill-current" />
-            {loading ? 'Loading...' : 'Play'}
+            {loading ? 'Loading...' : h2h ? 'Play head-to-head' : 'Play'}
           </span>
           <span className="text-sm font-normal text-neutral-300">{describe(picker, nameOf, difficulty, count)}</span>
         </button>
