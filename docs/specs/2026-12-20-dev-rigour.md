@@ -163,3 +163,12 @@ emulation, client error capture (keep 4–5 core flows + DB-backed no-duplicates
 rewrite replacing GSD, INVARIANTS, rollback runbook) → P3a local stack + baseline + parity proof →
 P1 CI (web + pipeline + RLS tests on local stack) → hostname write-gate → P3b migration path to prod →
 P4 core e2e flows → P5 prod smoke + Dependabot.
+
+## v3 — Jamie's decisions on the review (2026-12-20)
+- **No `staging` branch**: `dev/*` → per-PR preview → `main` (Claude merges once CI is green AND Jamie says ship).
+- **Shared kit deferred**: run the process on pub-quiz for a few weeks first, then extract to `jevawin/skills`.
+- **Tests trimmed**: 4–5 core flows + DB-backed no-duplicates and h2h pairing; no pairwise matrix yet.
+- **DB credential**: Jamie adds the prod Postgres connection string to `~/secrets.env` himself over SSH as
+  `PUBQUIZ_SUPABASE_ADMIN_DB_URL='…'` (single-quoted). P0 does not need it.
+- **Next step**: write the implementation plan (P0 first) → fresh Opus plan review → Jamie OK → build.
+  Work continues in its own Telegram topic.
