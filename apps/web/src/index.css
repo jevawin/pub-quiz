@@ -10,3 +10,8 @@
 body {
   background-color: #fff;
 }
+
+/* Home-screen app mode: lift the fixed Play bar clear of the iPhone home indicator. */
+.standalone .app-bottom-bar {
+  padding-bottom: max(1.75rem, calc(0.75rem + env(safe-area-inset-bottom)));
+}

@@ -254,7 +254,7 @@ export function Setup() {
   const childrenLoading = !!parent && children === null;
 
   return (
-    <div className="mx-auto max-w-lg px-4 pt-8 pb-32">
+    <div className="mx-auto max-w-lg px-4 pt-8 pb-36">
       <h1 className="mb-2 text-3xl font-bold tracking-tight flex items-center gap-2">
         <GraduationCap className="h-8 w-8" />
         Pub Quiz
@@ -496,7 +496,7 @@ export function Setup() {
         </div>
       )}
 
-      <div className="fixed inset-x-0 bottom-0 z-10 border-t border-neutral-200 bg-white/95 px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] backdrop-blur">
+      <div className="app-bottom-bar fixed inset-x-0 bottom-0 z-10 border-t border-neutral-200 bg-white/95 px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] backdrop-blur">
         <button
           onClick={onPlay}
           disabled={playDisabled}
