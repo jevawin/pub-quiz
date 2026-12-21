@@ -139,3 +139,48 @@ P0 ½ day · P3a 1–2 days · P1 1 day · gate ½ · P3b ½ · P4 1 · P5 ½ �
    the lock check?
 3. Branch protection with 0 required approvals: the gate is CI + Jamie's "ship" in chat, not a GitHub approval.
    Acceptable, given only Claude and Jamie push?
+
+---
+
+## v2 — after fresh-Opus plan review (2026-12-21). OVERRIDES the tasks above where they conflict.
+
+**Blockers accepted (verified):**
+1. **Deploy-sync HOLDS the locks, not just checks them.** `flock -n` on BOTH `pubquiz.lock` (night + taxonomy,
+   `pubquiz-night.sh:20`, `pubquiz-taxonomy.sh:57`) and `pubquiz-admin.lock` (5-min tick,
+   `pubquiz-admin-tick.sh:15`) for the whole fetch → pull → install; skip if either is busy, or a `pq-tag-facts`
+   unit is active. Give `pubquiz-scores.sh` (03:15) and `pubquiz-tag-facts.sh` the shared lock too (both have none).
+   Cron sync at :50 moves off the tick grid's neighbours or simply relies on the lock (tick skips cleanly).
+2. **A failed sync must not break prod and must not be silent.** Install into a fresh release dir and swap a
+   `current` symlink (`~/deploy/pub-quiz/releases/<sha>` + `current` → PQ_ROOT = `current/pipeline`); a failed
+   `npm ci` leaves the old release live. Any failure/refusal = immediate `tg-send`. New healthcheck
+   `check_pubquiz_deploy`: deployed SHA == `origin/main` within 3 h. This also gives **pipeline rollback**:
+   point `current` at the previous release + a `pin` file the sync respects (runbook 0.7 covers it).
+
+**Should-fix accepted:**
+- Cutover order: clone + install + verify FIRST, repoint `pubquiz-lib.sh:6` last, at a quiet time (not 00:40–06:40,
+  not Thu 23:00 / Fri taxonomy).
+- Real proof: every wrapper logs `PQ_ROOT` + `git rev-parse --short HEAD`; check = move `~/developer/pub-quiz`
+  aside for one admin tick and see it still succeed from the deploy release.
+- Deploy-sync runs `test-pubquiz-night.sh`'s `PQ_PRESERVE` coverage test after each pull; fail = alert, don't swap.
+  Repoint `test-pubquiz-taxonomy.sh:111` (stale `pub-quiz-stage2` path).
+- `pubquiz-tag-facts.sh` runs from the deploy release by default; a dev-checkout run needs explicit
+  `PQ_ROOT=…` and Jamie's OK for that run (documented in host CLAUDE.md).
+- **Write-gate moves up to straight after P0** (before P3a): previews currently call `signInAnonymously`
+  (`apps/web/src/lib/auth.ts:10`) and write prod telemetry, and P0 makes previews routine.
+- 0.6 test push = a doc-only commit (if protection is wrong it ships, harmlessly). Require the `ci` check with
+  "up to date" in P1. Rule in CLAUDE.md: Claude never changes branch protection (gh here has repo admin); weekly
+  check that the protection settings are unchanged.
+- P3b: expect `db push` to object to the ~60 remote-only old versions → plan `migration repair --status reverted`
+  for them (risky tier), rehearsed on the local stack first. *Unverified against the CLI — verify in P3a.*
+- P5 smoke on prod blocks the auth endpoint too (else one anonymous user per day).
+
+**Nice-to-have taken:** name the existing `apps/web/worker/__tests__/auth.test.ts` as the admin-JWT guard + one live
+`curl` of a preview's `/admin/api/tree` expecting 401; edit the existing `supabase/config.toml` (no `init`); Supabase
+CLI is NOT installed (old arm64 path in host docs is Pi-era); commit our own copy of the hook (it's a reminder,
+`--no-verify` bypasses it); add a PR template (tier, invariants touched, evidence, preview URL, rollback).
+
+**Open questions — answered:** clone (with releases/symlink) ✔; cron + on-merge sync ✔ with the lock fixes;
+0 approvals ✔ (gate = CI + Jamie's "ship").
+
+**Revised P0 wall clock:** ~1 day (deploy releases + alerts add ~½ day). Revised order: P0 → write-gate → P3a →
+P1 → P3b → P4 → P5.
