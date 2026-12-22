@@ -1,0 +1,9 @@
+#!/bin/sh
+# Refuse commits on main (dev-rigour P0.2). Enable once per clone: git config core.hooksPath .githooks
+# This is a reminder, not a wall (--no-verify skips it); branch protection on GitHub is the real gate.
+branch=$(git symbolic-ref --short HEAD 2>/dev/null)
+if [ "$branch" = "main" ]; then
+  echo "pre-commit: refusing to commit on main. Use a dev/<topic> branch:  git switch -c dev/<topic>" >&2
+  exit 1
+fi
+exit 0
