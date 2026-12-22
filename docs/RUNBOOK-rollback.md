@@ -47,4 +47,4 @@ There is no automatic rollback. A migration's PR states its down path. Apply it 
 disaster recovery only.
 
 ## Rehearsal log
-- 2026-12-22: see the PR that added this file (version ids before/after + curl at each step).
+- 2026-12-22: recorded in PR #7 (version ids before/after + curl at each step).

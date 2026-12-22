@@ -35,6 +35,13 @@ Commands: `apps/web`: `npm run dev`, `npm run test:run`, `npm run build`. `pipel
 - *Risky* (DB/migrations, auth, anything in INVARIANTS): Normal + **Fable release review** + migration rehearsal
   evidence in the PR.
 
+**Until CI exists (P1):** the PR's Evidence section carries the local runs instead (`npm run test:run` + `npm run
+build` in `apps/web`, `npm test` in `pipeline/`).
+**`pipeline/` changes have no preview:** evidence = unit tests plus, where it matters, one supervised run of the
+branch (`PQ_ROOT=<branch checkout>/pipeline`, Jamie's OK for that run).
+**After a sync:** its log is `~/scripts/pubquiz-deploy-sync.log`. If it logged `skipped: a pub-quiz job holds the
+release`, leave it to the next hourly run. Don't force it.
+
 **Prove it before claiming it.** Every "done" carries the command and its output (test run, curl, log line). A
 reasoned "this should work" is not evidence.
 
@@ -43,6 +50,15 @@ reasoned "this should work" is not evidence.
   is applied only by hand, with Jamie's explicit OK, BEFORE the merge that uses it.
 - Expand/contract: add first, then switch the code, and make destructive steps (DROP, NOT NULL on old data) one
   release later. Every migration PR states its down path. **Rolling back the Worker never rolls back the DB.**
+- **Order for a schema change:** Jamie OKs the migration → apply it to prod (expand only, so the current `main` keeps
+  working) → the preview of the code can now be judged → "ship" → merge. Applying by hand until P3b = `psql` with
+  `PUBQUIZ_SUPABASE_ADMIN_DB_URL` from the Opti's `secrets.env`, running exactly the committed `supabase/migrations/` file,
+  then recording it in the PR. Don't use MCP `apply_migration` for this: it names versions by timestamp, which
+  caused the drift P3 cleans up. **Rehearsal evidence**, until the local stack (P3a): the SQL plus a read-only check
+  of the objects it touches. From P3a: the migration applied cleanly on `supabase start`. **PR abandoned after its
+  migration was applied** = write and apply its down migration, so prod matches `main`.
+- **Columns inherit table grants:** a new column on a public-read table (`questions`, `categories`, …) is readable
+  by anon at once. Private data goes in a private table.
 - Every new table: RLS on + `revoke all … from anon, authenticated` unless the site needs it (Supabase's default
   grants give anon everything).
 - From the Telegram bot: MCP `execute_sql` only for small, non-destructive SQL. A DELETE, or a DROP in

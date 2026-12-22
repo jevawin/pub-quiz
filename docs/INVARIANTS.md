@@ -59,7 +59,7 @@ Each entry says **what** must hold, **why** it matters, the **guard** that catch
 - **Why:** previews share the Worker's secrets (the admin Supabase key) but are not behind the Access app, so the
   Worker's own check is the only thing standing between a preview URL and admin writes.
 - **Guard:** `apps/web/worker/__tests__/auth.test.ts` (no header, garbage, bad signature, wrong aud/iss, expired, nbf
-  → 401). A live `curl` of a preview's `/admin/api/tree` expecting 401 was run once in P0. Repeat it after any auth change.
+  → 401). Live check 2026-12-22: preview `3ecde9b9-quiz…/admin/api/tree` → 401 with no JWT and with a garbage one; prod → 302 (Access). Repeat after any auth change.
 - **Fails:** silently open.
 
 ## 7. Migrations are expand/contract and the DB is never rolled back by a deploy
