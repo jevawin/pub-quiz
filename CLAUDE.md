@@ -25,8 +25,8 @@ Commands: `apps/web`: `npm run dev`, `npm run test:run`, `npm run build`. `pipel
 4. Jamie looks at the preview and says **"ship"**. Only then does Claude merge, squash-merging the PR.
 5. Right after a merge that touches `pipeline/`, run `~/scripts/pubquiz-deploy-sync.sh` on the Opti. It also runs
    hourly at :50. It skips while a pipeline job is running, so check its log line `LIVE <sha>`.
-6. `main` is branch-protected: PR required, no force-push, admins included. **Claude never changes branch
-   protection.** Only Jamie does, in the GitHub UI, and only in an emergency.
+6. `main` is branch-protected: PR required, no force-push, admins included. **After the one-time P0 setup
+   (2026-12-22), Claude never changes branch protection.** Only Jamie does, in the GitHub UI, and only in an emergency.
 
 **Risk tiers decide the gates:**
 - *Trivial* (copy, CSS, docs): branch → CI → preview → ship. No reviews.
