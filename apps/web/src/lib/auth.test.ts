@@ -1,5 +1,13 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+// Write-gate (INVARIANTS #4): jsdom runs on localhost, which is gated OFF. These tests exercise the writers as on
+// production (gate.allowed = true); the 'write-gate off' block flips it.
+const gate = vi.hoisted(() => ({ allowed: true }));
+vi.mock('./writeGate', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./writeGate')>()),
+  writesAllowed: () => gate.allowed,
+}));
+
 vi.mock('./supabase', () => ({
   supabase: {
     auth: {
@@ -16,6 +24,7 @@ const getSession = supabase.auth.getSession as ReturnType<typeof vi.fn>;
 const signInAnonymously = supabase.auth.signInAnonymously as ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
+  gate.allowed = true;
   __resetSessionPromise();
   getSession.mockReset();
   signInAnonymously.mockReset();
@@ -56,5 +65,14 @@ describe('ensureSessionId', () => {
       error: new Error('disabled'),
     });
     await expect(ensureSessionId()).rejects.toThrow('disabled');
+  });
+});
+
+describe('ensureSessionId — write-gate off (INVARIANTS #4)', () => {
+  it('never calls getSession or signInAnonymously, and resolves to the placeholder id', async () => {
+    gate.allowed = false;
+    await expect(ensureSessionId()).resolves.toBe('preview-no-writes');
+    expect(getSession).not.toHaveBeenCalled();
+    expect(signInAnonymously).not.toHaveBeenCalled();
   });
 });

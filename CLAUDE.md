@@ -14,7 +14,8 @@ the old GSD/Expo text (that plan never shipped: there is no React Native app). `
 | Database | Supabase project `lgwrxaevtcxxwnnrpimm` | Migrations in `supabase/migrations/` (numbered `000NN_*.sql`, 60 of them; a squashed baseline + timestamped files arrive in P3) |
 | Question pipeline | `pipeline/` (TypeScript, `tsx`) | Runs on Jamie's home server (the "Opti") from cron, through tool-isolated `claude -p` on his Claude account — **never an API key**. It runs from a deploy release of `main`, not from any dev checkout (see Shipping) |
 
-Commands: `apps/web`: `npm run dev`, `npm run test:run`, `npm run build`. `pipeline/`: `npm test`, `npm run lint`.
+Commands: `apps/web`: `npm run dev`, `npm run test:run`, `npm run build`, `npm run test:e2e` (Playwright, Chromium;
+first time on a machine: `npx playwright install chromium`). `pipeline/`: `npm test`, `npm run lint`.
 `npx tsc --noEmit` in `pipeline/` currently reports existing type errors (to be cleaned up in P1, the CI phase).
 
 ## Shipping (the only path)
@@ -75,8 +76,9 @@ gh api repos/jevawin/pub-quiz/commits/<branch-name>/check-runs \
 ```
 The summary contains `Preview URL: https://<8-char-version-id>-quiz.jevawin.workers.dev`. Don't guess it from the
 branch name. A PR also gets a bot comment with the commit + branch preview URLs.
-**Previews talk to the PROD database** (one Supabase project). Until the hostname write-gate lands (next after P0),
-playing a quiz on a preview writes real telemetry, so keep preview play to a minimum.
+**Previews talk to the PROD database** (one Supabase project) but only READ it: the hostname write-gate
+(`apps/web/src/lib/writeGate.ts`, INVARIANTS #4) allows writes only on `quiz.evawin.uk` and `quiz.jevawin.workers.dev`.
+Anything else (previews, localhost) shows a red PREVIEW badge and gets `noindex`. Play freely on a preview.
 
 ## This repo is PUBLIC
 No secrets in code, config or commit messages. Worker secrets live in the Cloudflare dashboard; server secrets live in

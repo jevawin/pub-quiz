@@ -1,4 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+
+// Write-gate (INVARIANTS #4): jsdom runs on localhost, which is gated OFF. These tests exercise the writers as on
+// production (gate.allowed = true); the 'write-gate off' block flips it.
+const gate = vi.hoisted(() => ({ allowed: true }));
+vi.mock('./writeGate', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./writeGate')>()),
+  writesAllowed: () => gate.allowed,
+}));
 import {
   enqueue,
   peek,
@@ -12,6 +20,7 @@ type TestPayload = { id: string; value: number };
 
 describe('outbox', () => {
   beforeEach(() => {
+  gate.allowed = true;
     localStorage.clear();
     __resetFlushing();
   });
@@ -105,5 +114,22 @@ describe('outbox', () => {
     // Should not throw, and enqueue should work fine after
     enqueue('question_plays', 'recovery');
     expect(peek('question_plays')).toHaveLength(1);
+  });
+
+  describe('write-gate off (INVARIANTS #4)', () => {
+    it('enqueue stores nothing', () => {
+      gate.allowed = false;
+      enqueue('question_plays', 'A');
+      expect(localStorage.length).toBe(0);
+    });
+    it('flushOutbox never calls insert, even with rows left from production', async () => {
+      enqueue('question_plays', 'A'); // queued while allowed
+      gate.allowed = false;
+      const insert = vi.fn(async () => ({ error: null }));
+      await flushOutbox<string>('question_plays', insert);
+      expect(insert).not.toHaveBeenCalled();
+      gate.allowed = true;
+      expect(peek('question_plays')).toEqual(['A']); // left untouched, not dropped
+    });
   });
 });
