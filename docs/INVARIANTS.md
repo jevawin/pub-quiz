@@ -41,13 +41,14 @@ Each entry says **what** must hold, **why** it matters, the **guard** that catch
 - **Guard:** the hostname write-gate `apps/web/src/lib/writeGate.ts` (2026-12-23): exact, case-insensitive match on
   the two hostnames, fails closed. Off production, `ensureSessionId` never calls Supabase auth (it resolves a
   placeholder id so the UI still works), every writer in `plays.ts` returns early, the outbox neither queues nor
-  flushes, token auto-refresh is off, and the page gets a PREVIEW badge + `noindex`. Tests: `writeGate.test.ts`
+  flushes, the client neither reads nor keeps a stored session and never refreshes a token (supabase-js refreshes an
+  expired stored session on ANY request, so this matters even for reads), and the page gets a PREVIEW badge + `noindex`. Tests: `writeGate.test.ts`
   (hosts incl. preview/suffix/prefix attacks), gate-off blocks in `auth.test.ts`, `plays.test.ts`, `outbox.test.ts`,
   and Playwright `apps/web/e2e-pw/write-gate.spec.ts` (`npm run test:e2e`): plays a whole quiz with feedback,
-  recategorise, rating and a leftover outbox row on `localhost` and `preview.quiz.test` → zero write requests; on
+  recategorise, rating, a leftover outbox row and an expired saved login on `localhost` and `preview.quiz.test` → zero write requests; on
   `quiz.evawin.uk` (positive control) → every kind of write is attempted. Removing the gate fails both layers
   (checked 2026-12-23). **A new write path must go through `plays.ts`/`outbox.ts` or call `writesAllowed()` itself,
-  and the e2e treats any unrecognised Supabase request as a failure.** P5's prod smoke runs ON a production
+  and the e2e treats any unrecognised Supabase request, or any other off-site request, as a failure.** P5's prod smoke runs ON a production
   hostname, so it must still block the auth endpoint and the telemetry calls itself, or it creates one anonymous
   user a day.
 - **Fails:** silently. The scores drift.

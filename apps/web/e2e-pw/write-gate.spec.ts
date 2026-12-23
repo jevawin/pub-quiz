@@ -1,4 +1,20 @@
 import { test, expect, type Page, type Request, type Route } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+
+// The Supabase host the build was made with (apps/web/.env.local or the environment).
+function supabaseHost(): string {
+  let url = process.env.VITE_SUPABASE_URL ?? '';
+  if (!url) {
+    try {
+      const env = readFileSync(new URL('../.env.local', import.meta.url), 'utf8');
+      url = env.match(/^VITE_SUPABASE_URL=['"]?([^'"\n]+)/m)?.[1] ?? '';
+    } catch { /* fall through */ }
+  }
+  if (!url) throw new Error('VITE_SUPABASE_URL not found (env or apps/web/.env.local)');
+  return new URL(url).hostname;
+}
+const SUPABASE_HOST = supabaseHost();
+const PAGE_HOSTS = new Set(['localhost', '127.0.0.1', 'preview.quiz.test', 'quiz.evawin.uk']);
 
 // Write-gate e2e (docs/INVARIANTS.md #4).
 //
@@ -73,8 +89,14 @@ async function playEverything(page: Page, origin: string) {
   const writes: Kind[] = [];
   const unknown: string[] = [];
 
-  await page.route(/\.supabase\.co\//, async (route: Route) => {
+  await page.route(/.*/, async (route: Route) => {
     const req = route.request();
+    const host = new URL(req.url()).hostname;
+    if (PAGE_HOSTS.has(host)) return route.continue(); // the app's own assets
+    if (host !== SUPABASE_HOST) {
+      unknown.push(`off-site ${req.method()} ${host}`);
+      return route.abort(); // nothing leaves the machine except to the (mocked) Supabase host
+    }
     const c = classify(req);
     if (c.read) {
       const body = (req.postDataJSON() ?? {}) as Record<string, unknown>;
@@ -100,6 +122,19 @@ async function playEverything(page: Page, origin: string) {
           (Number(c) ^ (crypto.getRandomValues(new Uint8Array(1))[0]! & (15 >> (Number(c) / 4)))).toString(16));
     }
   });
+
+  // A login saved before the gate existed, now expired. supabase-js refreshes an expired stored session on ANY
+  // request (reads included), so off production it must not be read at all.
+  const ref = SUPABASE_HOST.split('.')[0];
+  await page.addInitScript((key: string) => {
+    if (!localStorage.getItem(key)) {
+      const past = Math.floor(Date.now() / 1000) - 3600;
+      localStorage.setItem(key, JSON.stringify({
+        access_token: 'e30.e30.sig', token_type: 'bearer', expires_in: 3600, expires_at: past, refresh_token: 'stale-refresh',
+        user: { id: '00000000-0000-4000-8000-0000000000aa', aud: 'authenticated', role: 'authenticated', is_anonymous: true, app_metadata: {}, user_metadata: {}, created_at: '2026-01-01T00:00:00Z' },
+      }));
+    }
+  }, `sb-${ref}-auth-token`);
 
   // A row left in the outbox (e.g. from an earlier offline play). Production would flush it; a preview must not.
   await page.addInitScript(() => {
