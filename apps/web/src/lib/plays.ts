@@ -1,5 +1,6 @@
 import { supabase } from './supabase';
 import { enqueue, flushOutbox, size } from './outbox';
+import { writesAllowed } from './writeGate';
 
 export type QuestionPlayRow = {
   session_id: string;
@@ -47,7 +48,9 @@ async function saveSession(row: QuizSessionRow): Promise<{ error: unknown }> {
   return { error };
 }
 
+// Every exported writer is gated (INVARIANTS #4): off production it returns without a request or an outbox entry.
 export async function recordQuestionPlay(row: QuestionPlayRow): Promise<void> {
+  if (!writesAllowed()) return;
   const { error } = await insertPlay(row);
   if (error) {
     enqueue('question_plays', row);
@@ -61,6 +64,7 @@ export async function recordQuestionFeedback(
   questionId: string,
   feedbackText: string,
 ): Promise<void> {
+  if (!writesAllowed()) return;
   const { error } = await supabase.from('question_feedback').insert({
     session_id: sessionId,
     question_id: questionId,
@@ -74,6 +78,7 @@ export async function recordRecategorisation(
   questionId: string,
   suggestedCategorySlug: string,
 ): Promise<void> {
+  if (!writesAllowed()) return;
   const { error } = await supabase.from('question_recategorisations').insert({
     session_id: sessionId,
     question_id: questionId,
@@ -85,6 +90,7 @@ export async function recordRecategorisation(
 // Idempotent per row.id: safe to call again as the rating/text change; queued
 // retries replay in order, so the last save wins.
 export async function recordQuizSession(row: QuizSessionRow): Promise<void> {
+  if (!writesAllowed()) return;
   // Anything already queued is older: queue behind it so a late retry can't
   // overwrite this save with a stale rating/text.
   if (size('quiz_sessions') > 0) {

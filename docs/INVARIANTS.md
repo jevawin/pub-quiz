@@ -38,9 +38,18 @@ Each entry says **what** must hold, **why** it matters, the **guard** that catch
   `quiz.jevawin.workers.dev`. Previews, localhost, smoke tests and e2e write nothing.
 - **Why:** observed difficulty scores (`refresh:observed-scores`) and the pipeline's balancing read this data. Fake
   plays skew difficulty for everyone.
-- **Guard:** **none yet → the hostname write-gate (next after P0)**. Today a preview calls `signInAnonymously`
-  (`apps/web/src/lib/auth.ts`) and writes prod telemetry. P5's prod smoke must block the auth endpoint as well as the
-  telemetry calls, or it creates one anonymous user a day.
+- **Guard:** the hostname write-gate `apps/web/src/lib/writeGate.ts` (2026-12-23): exact, case-insensitive match on
+  the two hostnames, fails closed. Off production, `ensureSessionId` never calls Supabase auth (it resolves a
+  placeholder id so the UI still works), every writer in `plays.ts` returns early, the outbox neither queues nor
+  flushes, token auto-refresh is off, and the page gets a PREVIEW badge + `noindex`. Tests: `writeGate.test.ts`
+  (hosts incl. preview/suffix/prefix attacks), gate-off blocks in `auth.test.ts`, `plays.test.ts`, `outbox.test.ts`,
+  and Playwright `apps/web/e2e-pw/write-gate.spec.ts` (`npm run test:e2e`): plays a whole quiz with feedback,
+  recategorise, rating and a leftover outbox row on `localhost` and `preview.quiz.test` → zero write requests; on
+  `quiz.evawin.uk` (positive control) → every kind of write is attempted. Removing the gate fails both layers
+  (checked 2026-12-23). **A new write path must go through `plays.ts`/`outbox.ts` or call `writesAllowed()` itself,
+  and the e2e treats any unrecognised Supabase request as a failure.** P5's prod smoke runs ON a production
+  hostname, so it must still block the auth endpoint and the telemetry calls itself, or it creates one anonymous
+  user a day.
 - **Fails:** silently. The scores drift.
 
 ## 5. The pipeline's Claude calls are tool-isolated
@@ -84,5 +93,5 @@ Each entry says **what** must hold, **why** it matters, the **guard** that catch
 - **Fails:** loudly via the healthcheck.
 
 ## Pending guards (tracked in `docs/plans/2026-12-21-dev-rigour-plan.md`)
-P1: RLS integration test in CI (#2). Write-gate: #4. P3a: schema-drift dump (#7). P3b: migration lint + migrate
+P1: RLS integration test in CI (#2). P3a: schema-drift dump (#7). P3b: migration lint + migrate
 script (#2, #7). P4: DB-backed no-duplicates e2e (#1).

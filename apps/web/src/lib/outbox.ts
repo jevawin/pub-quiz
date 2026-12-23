@@ -1,3 +1,5 @@
+import { writesAllowed } from './writeGate';
+
 export type OutboxKey = 'question_plays' | 'quiz_sessions';
 export const MAX_OUTBOX = 500;
 const KEY_PREFIX = 'pub-quiz:outbox:';
@@ -25,6 +27,7 @@ function saveQueue<T>(k: OutboxKey, q: Entry<T>[]) {
 }
 
 export function enqueue<T>(k: OutboxKey, payload: T): void {
+  if (!writesAllowed()) return; // nothing is ever queued off production (INVARIANTS #4)
   const q = loadQueue<T>(k);
   q.push({ payload, enqueuedAt: Date.now() });
   while (q.length > MAX_OUTBOX) q.shift();
@@ -45,6 +48,7 @@ export async function flushOutbox<T>(
   k: OutboxKey,
   insert: (row: T) => Promise<{ error: unknown }>,
 ): Promise<void> {
+  if (!writesAllowed()) return; // a queue left in localStorage is never flushed off production
   if (flushing.get(k)) return;
   flushing.set(k, true);
   try {

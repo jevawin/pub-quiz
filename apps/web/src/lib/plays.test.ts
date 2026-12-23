@@ -1,5 +1,13 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+// Write-gate (INVARIANTS #4): jsdom runs on localhost, which is gated OFF. These tests exercise the writers as on
+// production (gate.allowed = true); the 'write-gate off' block flips it.
+const gate = vi.hoisted(() => ({ allowed: true }));
+vi.mock('./writeGate', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./writeGate')>()),
+  writesAllowed: () => gate.allowed,
+}));
+
 const mockInsert = vi.fn();
 const mockRpc = vi.fn();
 vi.mock('./supabase', () => ({
@@ -16,7 +24,14 @@ vi.mock('./outbox', () => ({
   size: (...args: unknown[]) => mockSize(...(args as [])),
 }));
 
-import { recordQuestionPlay, recordQuizSession, QuestionPlayRow, QuizSessionRow } from './plays';
+import {
+  recordQuestionPlay,
+  recordQuizSession,
+  recordQuestionFeedback,
+  recordRecategorisation,
+  QuestionPlayRow,
+  QuizSessionRow,
+} from './plays';
 import { supabase } from './supabase';
 import { enqueue, flushOutbox } from './outbox';
 
@@ -45,6 +60,7 @@ const sessionRow: QuizSessionRow = {
 };
 
 beforeEach(() => {
+  gate.allowed = true;
   mockInsert.mockReset();
   mockFrom.mockReset().mockReturnValue({ insert: mockInsert });
   mockEnqueue.mockReset();
@@ -118,5 +134,39 @@ describe('recordQuizSession', () => {
     expect(mockRpc).not.toHaveBeenCalled();
     expect(mockEnqueue).toHaveBeenCalledWith('quiz_sessions', sessionRow);
     expect(mockFlush).toHaveBeenCalledWith('quiz_sessions', expect.any(Function));
+  });
+});
+
+describe('write-gate off (INVARIANTS #4): no writer touches Supabase or the outbox', () => {
+  beforeEach(() => {
+    gate.allowed = false;
+    mockInsert.mockReset();
+    mockRpc.mockReset();
+    mockFrom.mockClear();
+    mockEnqueue.mockClear();
+    mockFlush.mockClear();
+  });
+  const nothingSent = () => {
+    expect(mockFrom).not.toHaveBeenCalled();
+    expect(mockInsert).not.toHaveBeenCalled();
+    expect(mockRpc).not.toHaveBeenCalled();
+    expect(mockEnqueue).not.toHaveBeenCalled();
+    expect(mockFlush).not.toHaveBeenCalled();
+  };
+  it('recordQuestionPlay', async () => { await recordQuestionPlay(playRow); nothingSent(); });
+  it('recordQuizSession', async () => { await recordQuizSession(sessionRow); nothingSent(); });
+  it('recordQuizSession with older saves queued', async () => {
+    mockSize.mockReturnValue(3);
+    await recordQuizSession(sessionRow);
+    nothingSent();
+    mockSize.mockReturnValue(0);
+  });
+  it('recordQuestionFeedback resolves without sending', async () => {
+    await expect(recordQuestionFeedback('s', 'q', 'typo')).resolves.toBeUndefined();
+    nothingSent();
+  });
+  it('recordRecategorisation resolves without sending', async () => {
+    await expect(recordRecategorisation('s', 'q', 'science')).resolves.toBeUndefined();
+    nothingSent();
   });
 });
