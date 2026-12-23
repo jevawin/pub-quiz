@@ -47,4 +47,9 @@ There is no automatic rollback. A migration's PR states its down path. Apply it 
 disaster recovery only.
 
 ## Rehearsal log
-- 2026-12-22: recorded in PR #7 (version ids before/after + curl at each step).
+- **2026-12-23 06:24 (P0.7):** live `ae8dae5f` (PR #7 merge) → rolled back to `de335266` (deployment success, list
+  showed it at 100%) → rolled forward to `ae8dae5f` (same). `quiz.evawin.uk` returned 200 at every step. **Gap:** PR #7
+  changed no app code, so both versions serve the same bundle (`index-CeEEpHFl.js`) and nothing outside showed which
+  one was live. The deployments API is the only evidence. Fix later: expose the version id, e.g. a
+  `version_metadata` binding echoed in a response header, so a rollback can be seen with `curl`.
+- Branch protection checked the same morning: `git push origin HEAD:main` → `GH006: Protected branch update failed`.
