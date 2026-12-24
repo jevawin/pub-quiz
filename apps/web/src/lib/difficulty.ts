@@ -11,10 +11,12 @@ export interface ScoreRange {
   max: number;
 }
 
+// Scores are NUMERIC(5,2) and the RPCs filter with BETWEEN, so band tops are x.99 — contiguous, no gap a decimal
+// score (e.g. an observed 33.40) could fall into (2026-12-24; Mixed now fetches per band).
 const BANDS: Record<Exclude<UiDifficulty, 'Mixed'>, ScoreRange> = {
   Easy:   { min: 67, max: 100 },
-  Medium: { min: 34, max: 66 },
-  Hard:   { min: 0,  max: 33 },
+  Medium: { min: 34, max: 66.99 },
+  Hard:   { min: 0,  max: 33.99 },
 };
 
 /** Convert a UI difficulty selection to the score range to send to RPCs. */

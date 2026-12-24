@@ -45,7 +45,7 @@ describe('fetchRandomQuestions', () => {
 
     await fetchRandomQuestions('Mixed', ['general'], 5);
 
-    for (const [min, max] of [[67, 100], [34, 66], [0, 33]]) {
+    for (const [min, max] of [[67, 100], [34, 66.99], [0, 33.99]]) {
       expect(rpc).toHaveBeenCalledWith('random_published_questions_excluding', expect.objectContaining({
         p_score_min: min, p_score_max: max, p_category_slug: 'general',
       }));
@@ -74,12 +74,12 @@ describe('fetchRandomQuestions', () => {
     expect(rpc).toHaveBeenCalledTimes(2);
     expect(rpc).toHaveBeenCalledWith('random_published_questions_excluding', expect.objectContaining({
       p_score_min: 34,
-      p_score_max: 66,
+      p_score_max: 66.99,
       p_category_slug: 'science',
     }));
     expect(rpc).toHaveBeenCalledWith('random_published_questions_excluding', expect.objectContaining({
       p_score_min: 34,
-      p_score_max: 66,
+      p_score_max: 66.99,
       p_category_slug: 'history',
     }));
     expect(result.length).toBeLessThanOrEqual(3);
@@ -186,7 +186,7 @@ describe('countAvailableQuestions', () => {
     expect(rpc).toHaveBeenCalledTimes(1);
     expect(rpc).toHaveBeenCalledWith('count_available_questions', expect.objectContaining({
       p_score_min: 0,
-      p_score_max: 33,
+      p_score_max: 33.99,
       p_category_slugs: ['science', 'history'],
       p_exclude_ids: [],
     }));

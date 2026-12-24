@@ -138,7 +138,6 @@ export async function fetchHeadToHeadQuestions(
   );
 
   // Dedupe; then freshest first (fewest local views), shuffled within a view-count tier.
-  const seen = new Set<string>();
   const all: { row: RpcRow; band: string }[] = [];
   // A question returned in two bands (two pills) counts in the harder band, keeping that pill's scope.
   const byId = new Map<string, { row: RpcRow; band: string }>();
@@ -146,7 +145,7 @@ export async function fetchHeadToHeadQuestions(
     const prev = byId.get(it.row.id);
     if (!prev || harderBand(prev.band as Band, it.band as Band) !== prev.band) byId.set(it.row.id, it);
   }
-  for (const it of byId.values()) if (!seen.has(it.row.id)) { seen.add(it.row.id); all.push(it); }
+  all.push(...byId.values());
   const views = getViewCounts(all.map((it) => it.row.id));
   const tiers = new Map<number, typeof all>();
   for (const it of all) {

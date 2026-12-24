@@ -68,6 +68,8 @@ describe('buildPairs — Mixed (2026-12-24)', () => {
     expect(rb.filter((b) => b === 'Easy')).toHaveLength(5);
     expect(rb.filter((b) => b === 'Hard')).toHaveLength(2);
     expect(rb.slice(0, 3)).not.toContain('Hard');
+    for (let i = 1; i < rb.length; i++) expect(rb[i] === 'Hard' && rb[i - 1] === 'Hard').toBe(false);
+    expect(rb.lastIndexOf('Hard')).toBeGreaterThanOrEqual(Math.floor((2 * rb.length) / 3));
     for (const [a, b] of rounds) expect(pairKey(a, band[a.id]!)).toBe(pairKey(b, band[b.id]!));
     expect(reserves.map((p) => band[p[0].id])).toEqual(['Medium', 'Medium', 'Medium']);
     const ids = [...rounds, ...reserves].flat().map((x) => x.id);
@@ -80,8 +82,11 @@ describe('buildPairs — Mixed (2026-12-24)', () => {
     expect(rounds).toHaveLength(10);
   });
 
-  it('non-mixed path is unchanged (same result as before the flag existed)', () => {
-    const items = pool('Medium', ['a', 'b', 'c'], 6);
-    expect(buildPairs(items, 5, 3, seq()).rounds.map((p) => p[0].id)).toEqual(buildPairs(items, 5, 3, seq(), false).rounds.map((p) => p[0].id));
+  it('non-mixed path is unchanged (output pinned from main @ 1fddea1 with the same seeded rand)', () => {
+    const s = buildPairs(pool('Medium', ['a', 'b', 'c'], 6), 5, 3, seq());
+    expect({ r: s.rounds.map((p) => p.map((x) => x.id)), v: s.reserves.map((p) => p.map((x) => x.id)) }).toEqual({
+      r: [['Medium-c-0', 'Medium-c-1'], ['Medium-b-0', 'Medium-b-1'], ['Medium-a-0', 'Medium-a-1'], ['Medium-c-3', 'Medium-c-2'], ['Medium-b-2', 'Medium-b-3']],
+      v: [['Medium-a-2', 'Medium-a-3'], ['Medium-c-5', 'Medium-c-4'], ['Medium-b-5', 'Medium-b-4']],
+    });
   });
 });
