@@ -97,3 +97,14 @@ after the backfill of top-level scores, using pool-impact numbers.
 ## Open questions for Jamie
 1. Mix 50/35/15 OK?
 2. Reach thresholds 25 (drop from All) / 50 (cap at Hard) OK as a starting point?
+
+## Probe results (2026-12-24, Sonnet, batches of 25, scratch only)
+Jamie confirmed the 50/35/15 mix (2026-12-24). Gate vs result:
+- Niche (40 published questions with no GK row) scored < 50: **32/40 — FAIL** (needed 35). Median 30; 14 < 25.
+  Caveat: "no GK row" is itself an AI label; some of the set are not niche (e.g. Caesar salad's birthplace).
+- Controls (GK ≥ 90) scored ≥ 50: **38/40 — PASS** (misses: Mary Anning tongue-twister 45, rugby ball shape 30).
+- Stability, 100 random re-scored in another batch mix, within ±10: **80/100 — FAIL** (needed 90). Median diff 5.
+- Kitsune: 30 → capped to Hard, stays in All.
+- Played (360, ≥3 players): reach < 50 → humans 46-49% correct (n=54); reach ≥ 50 → 74% (n=306). Spearman: GK 0.44,
+  reach 0.38, GK capped by reach 0.44 (info only).
+- Pool impact (random 100): of 55 GK easy+medium, 12 capped to Hard (22%), 3 dropped from All.
