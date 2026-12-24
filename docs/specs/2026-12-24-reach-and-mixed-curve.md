@@ -108,3 +108,12 @@ Jamie confirmed the 50/35/15 mix (2026-12-24). Gate vs result:
 - Played (360, ≥3 players): reach < 50 → humans 46-49% correct (n=54); reach ≥ 50 → 74% (n=306). Spearman: GK 0.44,
   reach 0.38, GK capped by reach 0.44 (info only).
 - Pool impact (random 100): of 55 GK easy+medium, 12 capped to Hard (22%), 3 dropped from All.
+
+### Probe round 2: averaging two runs (Jamie chose option 1)
+- Averaged niche < 50: 33/40. The 7 above 50 are mislabelled, not misses: F1's most-champions country, On the Buses,
+  The Walking Dead's creator, the 7-Eleven Kwik-E-Mart stunt, smallpox, F1 constructors, "which OS came first".
+  Read as a pass on the intended meaning.
+- Averaged controls ≥ 50: 38/40 (pass). Kitsune averaged 27.5 (capped at Hard).
+- Stability within ±10: averaged pairs 90/100 (pass); but a fresh single-vs-single pair also gave 88/100 (the first
+  round's 80 was unlucky). Band decisions (drop/cap/ok) still flip on 18/100 averaged vs 16/100 single: borderline
+  questions near 25/50 stay borderline. **Averaging buys ~nothing → the backfill scores ONCE (~650 calls, not 1,300).**
