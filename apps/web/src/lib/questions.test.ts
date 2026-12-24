@@ -40,16 +40,17 @@ const makeRow = (id: string, category_slug = 'general') => ({
 });
 
 describe('fetchRandomQuestions', () => {
-  it('calls random_published_questions_excluding with full score range and "general" when all categories selected', async () => {
+  it('Mixed fetches each band separately for "general" when all categories selected', async () => {
     rpc.mockResolvedValue({ data: [makeRow('q1')], error: null });
 
     await fetchRandomQuestions('Mixed', ['general'], 5);
 
-    expect(rpc).toHaveBeenCalledWith('random_published_questions_excluding', expect.objectContaining({
-      p_score_min: 0,
-      p_score_max: 100,
-      p_category_slug: 'general',
-    }));
+    for (const [min, max] of [[67, 100], [34, 66], [0, 33]]) {
+      expect(rpc).toHaveBeenCalledWith('random_published_questions_excluding', expect.objectContaining({
+        p_score_min: min, p_score_max: max, p_category_slug: 'general',
+      }));
+    }
+    expect(rpc).toHaveBeenCalledTimes(3);
   });
 
   it('passes Easy as 67..100 score range', async () => {
@@ -336,5 +337,43 @@ describe('withCategoryTrails (999.24)', () => {
     const { withCategoryTrails } = await import('./questions');
     const input = [q('q1', 'chemistry')];
     expect(await withCategoryTrails(input)).toEqual(input);
+  });
+});
+
+describe('fetchRandomQuestions — Mixed curve (2026-12-24)', () => {
+  const byBand = (pre: string, k: number) => Array.from({ length: k }, (_, i) => makeRow(`${pre}${i}`, `cat${i % 3}`));
+  const answer = (pools: Record<string, ReturnType<typeof makeRow>[]>) =>
+    rpc.mockImplementation((_n: string, a: { p_score_min: number }) =>
+      Promise.resolve({ data: a.p_score_min === 67 ? pools.e : a.p_score_min === 34 ? pools.m : pools.h, error: null }));
+
+  it('a full pool gives 5 easy / 3 medium / 2 hard for 10, easy opener, no hard in the first 3', async () => {
+    answer({ e: byBand('e', 30), m: byBand('m', 30), h: byBand('h', 30) });
+    const out = await fetchRandomQuestions('Mixed', ['general'], 10);
+    const bands = out.map((q) => q.id[0]);
+    expect(bands.filter((b) => b === 'e')).toHaveLength(5);
+    expect(bands.filter((b) => b === 'm')).toHaveLength(3);
+    expect(bands.filter((b) => b === 'h')).toHaveLength(2);
+    expect(bands[0]).toBe('e');
+    expect(bands.slice(0, 3)).not.toContain('h');
+    for (let i = 1; i < bands.length; i++) expect(bands[i] === 'h' && bands[i - 1] === 'h').toBe(false);
+  });
+
+  it('no Hard available: tops up from Medium, still the full length', async () => {
+    answer({ e: byBand('e', 30), m: byBand('m', 30), h: [] });
+    const out = await fetchRandomQuestions('Mixed', ['general'], 10);
+    expect(out).toHaveLength(10);
+    expect(out.filter((q) => q.id[0] === 'm')).toHaveLength(5);
+  });
+
+  it('a question returned in two bands counts once, in the harder band', async () => {
+    answer({ e: [makeRow('dup'), ...byBand('e', 10)], m: byBand('m', 10), h: [makeRow('dup')] });
+    const out = await fetchRandomQuestions('Mixed', ['general'], 5);
+    expect(out.filter((q) => q.id === 'dup')).toHaveLength(1);
+    expect(out.slice(0, 3).map((q) => q.id)).not.toContain('dup');
+  });
+
+  it('empty everywhere still throws the no-questions error', async () => {
+    answer({ e: [], m: [], h: [] });
+    await expect(fetchRandomQuestions('Mixed', ['general'], 5)).rejects.toThrow('No questions found');
   });
 });

@@ -24,3 +24,6 @@ export function uiToScoreRange(ui: UiDifficulty): ScoreRange {
 }
 
 export const UI_DIFFICULTIES: readonly UiDifficulty[] = ['Mixed', 'Easy', 'Medium', 'Hard'];
+
+/** Mixed games aim for this share of each band (Jamie 2026-12-24). Used by lib/mixed.ts. */
+export const MIXED_MIX = { Easy: 0.5, Medium: 0.35, Hard: 0.15 } as const;

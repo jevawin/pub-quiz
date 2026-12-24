@@ -54,3 +54,34 @@ describe('cleanNames', () => {
     expect(cleanNames(['  ', 'Kristina '])).toEqual(['Team A', 'Kristina']);
   });
 });
+
+describe('buildPairs — Mixed (2026-12-24)', () => {
+  const pool = (band: string, cats: string[], per: number) =>
+    cats.flatMap((c) => Array.from({ length: per }, (_, i) => ({ q: q(`${band}-${c}-${i}`, c), band })));
+
+  it('splits rounds 5/3/2 for 10, keeps pairs same-bucket, Medium reserves, curve order', () => {
+    const items = [...pool('Easy', ['a', 'b', 'c'], 6), ...pool('Medium', ['a', 'b', 'c'], 6), ...pool('Hard', ['a', 'b', 'c'], 6)];
+    const band = Object.fromEntries(items.map((it) => [it.q.id, it.band]));
+    const { rounds, reserves } = buildPairs(items, 10, 3, seq(), true);
+    expect(rounds).toHaveLength(10);
+    const rb = rounds.map((p) => band[p[0].id]);
+    expect(rb.filter((b) => b === 'Easy')).toHaveLength(5);
+    expect(rb.filter((b) => b === 'Hard')).toHaveLength(2);
+    expect(rb.slice(0, 3)).not.toContain('Hard');
+    for (const [a, b] of rounds) expect(pairKey(a, band[a.id]!)).toBe(pairKey(b, band[b.id]!));
+    expect(reserves.map((p) => band[p[0].id])).toEqual(['Medium', 'Medium', 'Medium']);
+    const ids = [...rounds, ...reserves].flat().map((x) => x.id);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it('no Hard pairs: falls back to Medium and still fills the game', () => {
+    const items = [...pool('Easy', ['a', 'b'], 8), ...pool('Medium', ['a', 'b'], 8), ...pool('Hard', ['a', 'b', 'c'], 1)];
+    const { rounds } = buildPairs(items, 10, 3, seq(), true);
+    expect(rounds).toHaveLength(10);
+  });
+
+  it('non-mixed path is unchanged (same result as before the flag existed)', () => {
+    const items = pool('Medium', ['a', 'b', 'c'], 6);
+    expect(buildPairs(items, 5, 3, seq()).rounds.map((p) => p[0].id)).toEqual(buildPairs(items, 5, 3, seq(), false).rounds.map((p) => p[0].id));
+  });
+});

@@ -4,6 +4,7 @@ import { uiToScoreRange, type UiDifficulty } from './difficulty';
 import { getSeenIds, getViewCounts } from './seen-store';
 import { fetchForRange, toLoadedQuestion, withCategoryTrails, type RpcRow } from './questions';
 import type { LoadedQuestion } from '@/state/quiz';
+import { harderBand, mixedTargets, takeByTargets, bandSequence, countBands, orderByBands, type Band } from './mixed';
 
 /** One round: [Team A's question, Team B's question]. */
 export type Pair = [LoadedQuestion, LoadedQuestion];
@@ -32,27 +33,36 @@ export function buildPairs(
   perTeam: number,
   reserves: number,
   rand: () => number = Math.random,
+  mixed = false,
 ): H2HSet {
-  const buckets = new Map<string, LoadedQuestion[]>();
+  const buckets = new Map<string, { band: string; qs: LoadedQuestion[] }>();
   for (const { q, band } of items) {
     const k = pairKey(q, band);
-    if (!buckets.has(k)) buckets.set(k, []);
-    buckets.get(k)!.push(q);
+    if (!buckets.has(k)) buckets.set(k, { band, qs: [] });
+    buckets.get(k)!.qs.push(q);
   }
-  const queues: Pair[][] = [];
-  for (const qs of buckets.values()) {
+  const queues: { band: string; pairs: Pair[] }[] = [];
+  for (const { band, qs } of buckets.values()) {
     const pairs: Pair[] = [];
     for (let i = 0; i + 1 < qs.length; i += 2) {
       pairs.push(rand() < 0.5 ? [qs[i]!, qs[i + 1]!] : [qs[i + 1]!, qs[i]!]);
     }
-    if (pairs.length) queues.push(pairs);
+    if (pairs.length) queues.push({ band, pairs });
   }
   // Shuffle bucket order (Fisher–Yates with the injected rand, so tests are deterministic).
   for (let i = queues.length - 1; i > 0; i--) {
     const j = Math.floor(rand() * (i + 1));
     [queues[i], queues[j]] = [queues[j]!, queues[i]!];
   }
+  if (mixed) return buildMixedPairs(queues, perTeam, reserves, rand);
   const want = perTeam + reserves;
+  const picked = roundRobin(queues.map((q) => q.pairs), want);
+  const main = interleavePairs(picked.slice(0, perTeam));
+  return { rounds: main, reserves: picked.slice(perTeam) };
+}
+
+/** Take up to `want` pairs, one per queue in turn (spreads categories). Consumes the queues. */
+function roundRobin(queues: Pair[][], want: number): Pair[] {
   const picked: Pair[] = [];
   let progress = true;
   while (picked.length < want && progress) {
@@ -63,8 +73,28 @@ export function buildPairs(
       if (p) { picked.push(p); progress = true; }
     }
   }
-  const main = interleavePairs(picked.slice(0, perTeam));
-  return { rounds: main, reserves: picked.slice(perTeam) };
+  return picked;
+}
+
+/** Mixed head-to-head (2026-12-24): 50/35/15 over PAIRS, curve-ordered; reserves prefer Medium. */
+function buildMixedPairs(
+  queues: { band: string; pairs: Pair[] }[],
+  perTeam: number,
+  reserves: number,
+  rand: () => number,
+): H2HSet {
+  // Round-robin within each band so its pairs spread across categories; the result is that band's preference order.
+  const pools: Record<Band, Pair[]> = { Easy: [], Medium: [], Hard: [] };
+  for (const b of ['Easy', 'Medium', 'Hard'] as Band[]) {
+    const qs = queues.filter((q) => q.band === b).map((q) => q.pairs);
+    pools[b] = roundRobin(qs, Number.MAX_SAFE_INTEGER);
+  }
+  const taken = takeByTargets(pools, mixedTargets(perTeam));
+  const used = new Set(taken.map((t) => t.item));
+  const left = (b: Band) => pools[b].filter((p) => !used.has(p));
+  const reservePairs = [...left('Medium'), ...left('Easy'), ...left('Hard')].slice(0, reserves);
+  const rounds = orderByBands(taken, bandSequence(countBands(taken), rand), catOf);
+  return { rounds, reserves: reservePairs };
 }
 
 /** Greedy: next pair whose category differs from the previous one. */
@@ -93,7 +123,8 @@ export async function fetchHeadToHeadQuestions(
   const slugs = allSelected ? ['general'] : categorySlugs;
   const excludeIds = getSeenIds();
   const need = 2 * (perTeam + RESERVE_PAIRS);
-  const perCombo = Math.max(4, Math.ceil((need * 2) / (slugs.length * bands.length)) + 2);
+  // Mixed: each band gets the full budget (pairing needs two same-bucket questions; thin bands starve otherwise).
+  const perCombo = Math.max(4, Math.ceil((need * 2) / (slugs.length * (uiDifficulty === 'Mixed' ? 1 : bands.length))) + 2);
 
   const batches = await Promise.all(
     slugs.flatMap((slug) =>
@@ -109,7 +140,13 @@ export async function fetchHeadToHeadQuestions(
   // Dedupe; then freshest first (fewest local views), shuffled within a view-count tier.
   const seen = new Set<string>();
   const all: { row: RpcRow; band: string }[] = [];
-  for (const b of batches) for (const it of b) if (!seen.has(it.row.id)) { seen.add(it.row.id); all.push(it); }
+  // A question returned in two bands (two pills) counts in the harder band, keeping that pill's scope.
+  const byId = new Map<string, { row: RpcRow; band: string }>();
+  for (const b of batches) for (const it of b) {
+    const prev = byId.get(it.row.id);
+    if (!prev || harderBand(prev.band as Band, it.band as Band) !== prev.band) byId.set(it.row.id, it);
+  }
+  for (const it of byId.values()) if (!seen.has(it.row.id)) { seen.add(it.row.id); all.push(it); }
   const views = getViewCounts(all.map((it) => it.row.id));
   const tiers = new Map<number, typeof all>();
   for (const it of all) {
@@ -125,7 +162,7 @@ export async function fetchHeadToHeadQuestions(
   }
   const withTrails = await withCategoryTrails(loaded.map((l) => l.q));
   const items = withTrails.map((q, i) => ({ q, band: loaded[i]!.band }));
-  const set = buildPairs(items, perTeam, RESERVE_PAIRS);
+  const set = buildPairs(items, perTeam, RESERVE_PAIRS, Math.random, uiDifficulty === 'Mixed');
   if (set.rounds.length === 0) throw new Error('Not enough questions for head-to-head — try a different category or difficulty');
   return set;
 }
