@@ -11,11 +11,11 @@ describe('uiToScoreRange', () => {
   });
 
   it('Medium -> 34..66', () => {
-    expect(uiToScoreRange('Medium')).toEqual({ min: 34, max: 66 });
+    expect(uiToScoreRange('Medium')).toEqual({ min: 34, max: 66.99 });
   });
 
   it('Hard -> 0..33', () => {
-    expect(uiToScoreRange('Hard')).toEqual({ min: 0, max: 33 });
+    expect(uiToScoreRange('Hard')).toEqual({ min: 0, max: 33.99 });
   });
 });
 

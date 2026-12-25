@@ -3,6 +3,7 @@ import { shuffle } from './shuffle';
 import { uiToScoreRange, type UiDifficulty } from './difficulty';
 import { getViewCounts, getSeenIds } from './seen-store';
 import type { LoadedQuestion } from '@/state/quiz';
+import { BANDS, harderBand, arrangeMixed, freshestRoundRobin, type Band } from './mixed';
 
 // Phase 999.8 Plan 05: questions are filtered by score-range against the
 // question_categories join table, not by a single 'difficulty' enum on questions.
@@ -164,6 +165,7 @@ export async function fetchRandomQuestions(
   categorySlugs: string[],
   n: number,
 ): Promise<LoadedQuestion[]> {
+  if (uiDifficulty === 'Mixed') return fetchMixedQuestions(categorySlugs, n);
   const { min, max } = uiToScoreRange(uiDifficulty);
   const allSelected = categorySlugs.length === 0 || categorySlugs.includes('general');
   const slugs = allSelected ? ['general'] : categorySlugs;
@@ -202,6 +204,42 @@ export async function fetchRandomQuestions(
 
   if (unique.length === 0) throw new Error('No questions found — try a different category or difficulty');
   return unique.map(toLoadedQuestion);
+}
+
+/**
+ * Mixed (2026-12-24, docs/plans/2026-12-24-mixed-curve.md): one fetch per pill per band, then a 50/35/15 curve —
+ * easy opener, no hard in the first 3, never two hard in a row, a late stinger. A question returned under two
+ * pills in different bands counts in the harder band and keeps that pill's scope. Short pools give a shorter quiz.
+ */
+async function fetchMixedQuestions(categorySlugs: string[], n: number): Promise<LoadedQuestion[]> {
+  const allSelected = categorySlugs.length === 0 || categorySlugs.includes('general');
+  const slugs = allSelected ? ['general'] : categorySlugs;
+  const excludeIds = getSeenIds();
+  const perCombo = Math.max(1, Math.ceil((n * 2) / slugs.length) + 2);
+  const batches = await Promise.all(
+    slugs.flatMap((slug) =>
+      BANDS.map((band) => {
+        const { min, max } = uiToScoreRange(band);
+        return fetchForRange(min, max, slug, perCombo, excludeIds).then((rows) =>
+          rows.map((r) => ({ row: { ...r, fetched_for: slug } as RpcRow, band })),
+        );
+      }),
+    ),
+  );
+  const best = new Map<string, { row: RpcRow; band: Band }>();
+  for (const b of batches) for (const it of b) {
+    const prev = best.get(it.row.id);
+    if (!prev || harderBand(prev.band, it.band) !== prev.band) best.set(it.row.id, it);
+  }
+  const views = getViewCounts([...best.keys()]);
+  const pools: Record<Band, RpcRow[]> = { Easy: [], Medium: [], Hard: [] };
+  for (const band of BANDS) {
+    const rows = [...best.values()].filter((it) => it.band === band).map((it) => it.row);
+    pools[band] = freshestRoundRobin(rows, (r) => views[r.id] ?? 0, (r) => r.fetched_for ?? '', shuffle);
+  }
+  const arranged = arrangeMixed(pools, n, (r) => r.category_slug);
+  if (arranged.length === 0) throw new Error('No questions found — try a different category or difficulty');
+  return arranged.map((a) => toLoadedQuestion(a.item));
 }
 
 // Phase 999.24 (2026-12-18): drill-down picker data (migration 00058).
