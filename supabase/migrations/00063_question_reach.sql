@@ -6,6 +6,8 @@
 -- a non-sensitive editorial score on already-public rows; INVARIANTS #2 is unchanged (anon still cannot write).
 -- Down: alter table public.questions drop column reach_at, drop column reach;  (only after 00064 is reverted)
 
+set lock_timeout = '5s';  -- never queue behind a long lock on questions (the quiz reads it constantly)
+
 alter table public.questions
   add column if not exists reach smallint null,
   add column if not exists reach_at timestamptz null;

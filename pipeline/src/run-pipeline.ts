@@ -20,7 +20,7 @@ import { runQaAgent } from './agents/qa.js';
 import { runEnrichmentAgent } from './agents/enrichment.js';
 import { runCalibratorAgent } from './agents/calibrator.js';
 import { runRecheckAgent } from './agents/recheck.js';
-import { runReachAgent } from './agents/reach.js';
+import { runReachAgent, REACH_DONE } from './agents/reach.js';
 
 export interface RunOutcome {
   runId: string | null;
@@ -333,10 +333,13 @@ export async function runPipeline(deps: RunDeps = {}): Promise<RunOutcome> {
         out.reachScored = r.scored;
         out.reachTwinsFilled = r.twinsFilled;
         out.reachDeferred = r.deferred;
+        // success = the queue ran dry (done, or done but for deferred ones retried next night); stopped = budget or
+        // REACH_MAX; anything else (CLI failing batch after batch, a write error) = failed, so the night alerts.
+        const reason = r.stopReason ?? '';
         out.status =
-          r.usageStop || r.stopReason === 'max questions' ? 'stopped'
-          : r.scored === 0 && r.stopReason !== 'bank fully scored' ? 'failed'
-          : 'success';
+          r.usageStop || reason === 'max questions' ? 'stopped'
+          : reason === REACH_DONE || reason.startsWith('scored all but') ? 'success'
+          : 'failed';
         out.stopReason = r.stopReason;
         if (out.status === 'failed') errorMessage = `reach: ${r.stopReason ?? 'nothing could be scored'}`;
         log('info', 'Reach backfill complete', { ...r });
@@ -432,11 +435,11 @@ export async function runPipeline(deps: RunDeps = {}): Promise<RunOutcome> {
         const c = await calibrator(cfg, acc, g);
         out.calibrated += c.processed;
 
-        // Reach for this cycle's new questions (newest unscored first). Capped so a generate night never turns into
-        // the bank backfill; a reach failure never fails the cycle (an unscored question just keeps its GK score).
+        // Reach for THIS RUN's new questions only (created since the run started; the old bank is PIPELINE_MODE=reach),
+        // capped per cycle. A reach failure never fails the cycle (an unscored question just keeps its GK score).
         log('info', 'Starting Reach step');
         try {
-          const rr = await (a.reach ?? runReachAgent)(cfg, acc, g, { max: REACH_PER_CYCLE });
+          const rr = await (a.reach ?? runReachAgent)(cfg, acc, g, { max: REACH_PER_CYCLE, since: new Date(startedAt) });
           out.reachScored = (out.reachScored ?? 0) + rr.scored;
           out.reachTwinsFilled = (out.reachTwinsFilled ?? 0) + rr.twinsFilled;
           out.reachDeferred = (out.reachDeferred ?? 0) + rr.deferred;

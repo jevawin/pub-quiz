@@ -19,8 +19,11 @@ const cfg = { supabaseUrl: 'u', supabaseServiceRoleKey: 'k', claudeModelReach: '
 const acc = {} as never;
 const gov = {} as never;
 
-const q = (id: string, fact_key: string | null = `fk-${id}`): ReachQuestion => ({
+let seq = 0;
+const q = (id: string, fact_key: string | null = `fk-${id}`, created_at?: string): ReachQuestion => ({
   id, question_text: `Question ${id}?`, correct_answer: `Ans ${id}`, fact_key, trail: 'Science > Physics',
+  // newest first = input order: each later row is older
+  created_at: created_at ?? new Date(Date.UTC(2026, 11, 25) - ++seq * 1000).toISOString(),
 });
 
 /** Reply giving every numbered line in the prompt a reach (or only those in `only`). */
@@ -29,12 +32,20 @@ function reply(prompt: string, score = (_id: string) => 50, only?: (id: string) 
   return JSON.stringify(ids.filter(([, id]) => !only || only(id)).map(([n, id]) => ({ n, reach: score(id) })));
 }
 
-/** In-memory store: rows unscored until written; a write fills every row sharing the fact_key. */
-function memStore(rows: ReachQuestion[], extraTwins: Record<string, number> = {}) {
+/** In-memory store: rows unscored until written; a write fills every row sharing the fact_key.
+ *  `scoredTwins` = fact_key -> reach of an already-scored twin outside `rows`. */
+function memStore(rows: ReachQuestion[], extraTwins: Record<string, number> = {}, scoredTwins: Record<string, number> = {}) {
   const reach = new Map<string, number>();
   const writes: Array<[string, number]> = [];
+  const desc = [...rows].sort((x, y) => (x.created_at === y.created_at ? (x.id < y.id ? 1 : -1) : x.created_at < y.created_at ? 1 : -1));
   const store: ReachStore = {
-    queue: vi.fn(async (limit, skip) => rows.filter((r) => !reach.has(r.id) && !skip.has(r.id)).slice(0, limit)),
+    queue: vi.fn(async (limit, after, since) =>
+      desc
+        .filter((r) => !reach.has(r.id))
+        .filter((r) => !since || r.created_at >= since.toISOString())
+        .filter((r) => !after || r.created_at < after.created_at || (r.created_at === after.created_at && r.id < after.id))
+        .slice(0, limit)),
+    siblingReach: vi.fn(async (keys) => new Map(keys.filter((k) => k in scoredTwins).map((k) => [k, scoredTwins[k]] as [string, number]))),
     write: vi.fn(async (wq, v) => {
       writes.push([wq.id, v]);
       const hit = rows.filter((r) => !reach.has(r.id) && (wq.fact_key ? r.fact_key === wq.fact_key : r.id === wq.id));
@@ -151,7 +162,9 @@ describe('reach: runReachAgent', () => {
     const call = vi.fn(async (o: { prompt: string }) => ({ text: reply(o.prompt, () => 30, (id) => id !== 'b') }));
     const out = await runReachAgent(cfg, acc, gov, { store, call: call as never, batchSize: 3, concurrency: 1 });
     expect(reach.has('b')).toBe(false);
-    expect(out).toMatchObject({ scored: 2, deferred: 1, stopReason: 'bank fully scored' });
+    // NOT "bank fully scored": the launcher would end backfill mode with b still unscored.
+    expect(out).toMatchObject({ scored: 2, deferred: 1, stopReason: 'scored all but 1 deferred (retried next run)' });
+    expect(call).toHaveBeenCalledTimes(2); // batch + one retry for b, then the cursor moves past it
   });
 
   it('stops after N failed batches in a row', async () => {
@@ -174,6 +187,41 @@ describe('reach: runReachAgent', () => {
     const out = await runReachAgent(cfg, acc, gov, { store, call: call as never, batchSize: 2, concurrency: 1 });
     expect(out.stopReason).toBe('reach write failed for a: boom');
     expect(call).toHaveBeenCalledTimes(1);
+  });
+
+  it('pages past more deferred questions than one page holds (no false "done", no loop)', async () => {
+    const rows = Array.from({ length: 30 }, (_, i) => q(`q${i}`));
+    const { store, reach } = memStore(rows);
+    // the model never rates the first 20 (newest); the 10 oldest are fine
+    const bad = new Set(rows.slice(0, 20).map((r) => r.id));
+    const call = vi.fn(async (o: { prompt: string }) => ({ text: reply(o.prompt, () => 60, (id) => !bad.has(id)) }));
+    const out = await runReachAgent(cfg, acc, gov, { store, call: call as never, batchSize: 2, concurrency: 1, maxConsecutiveFailed: 99 });
+    expect(reach.size).toBe(10);
+    expect(out).toMatchObject({ scored: 10, deferred: 20 });
+    expect(out.stopReason).toMatch(/^scored all but 20 deferred/);
+  });
+
+  it('a late twin copies its scored sibling instead of calling the model', async () => {
+    const rows = [q('late', 'k1'), q('other', 'k2')];
+    const { store, reach } = memStore(rows, {}, { k1: 33 });
+    const call = vi.fn(async (o: { prompt: string }) => ({ text: reply(o.prompt, () => 70) }));
+    const out = await runReachAgent(cfg, acc, gov, { store, call: call as never, batchSize: 5, concurrency: 1 });
+    expect(Object.fromEntries(reach)).toEqual({ late: 33, other: 70 });
+    expect(call.mock.calls.map((c) => c[0].prompt).join('\n')).not.toContain('Question late?');
+    expect(out).toMatchObject({ scored: 1, twinsFilled: 1, stopReason: 'bank fully scored' });
+  });
+
+  it('since: only questions created at or after it are scored (generate-cycle step never drains the backlog)', async () => {
+    const rows = [q('new1', 'n1', '2026-12-25T02:00:00.000Z'), q('new2', 'n2', '2026-12-25T01:00:00.000Z'), q('old', 'o', '2026-11-01T00:00:00.000Z')];
+    const { store, reach } = memStore(rows);
+    const call = vi.fn(async (o: { prompt: string }) => ({ text: reply(o.prompt) }));
+    await runReachAgent(cfg, acc, gov, { store, call: call as never, since: new Date('2026-12-25T00:40:00Z') });
+    expect([...reach.keys()].sort()).toEqual(['new1', 'new2']);
+  });
+
+  it('parses a bare array even when the model adds bracketed prose', () => {
+    expect([...parseReply('[{"n":1,"reach":40}]', 1)]).toEqual([[1, 40]]);
+    expect([...parseReply('Here [see below]:\n[{"n":1,"reach":40}]\nDone [ok]', 1)]).toEqual([[1, 40]]);
   });
 
   it('empty queue: nothing called', async () => {

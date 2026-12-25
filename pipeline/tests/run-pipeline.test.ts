@@ -136,7 +136,9 @@ describe('runPipeline', () => {
     expect(o.calibrated).toBe(8);
     expect(order.slice(0, 7)).toEqual(['questions', 'fact-check', 'qa', 'enrichment', 'calibrator', 'reach', 'questions']);
     expect(o.reachScored).toBe(6);
-    expect(((agents as unknown as { reach: { mock: { calls: unknown[][] } } }).reach.mock.calls[0])[3]).toMatchObject({ max: REACH_PER_CYCLE });
+    const reachOpts = ((agents as unknown as { reach: { mock: { calls: unknown[][] } } }).reach.mock.calls[0])[3] as { max: number; since: Date };
+    expect(reachOpts.max).toBe(REACH_PER_CYCLE);
+    expect(reachOpts.since).toEqual(new Date(o.startedAt));
     // row updated after every cycle (2) and finally (1), with usage in config
     expect(update.mock.calls.length).toBeGreaterThanOrEqual(3);
     const last = update.mock.calls.at(-1)![0];
@@ -500,6 +502,9 @@ describe('yieldFromCommand', () => {
     expect((await run({ ...base, stopReason: 'bank fully scored' })).status).toBe('success');
     expect((await run({ ...base, stopReason: '4 failed batches in a row' })).status).toBe('failed');
     expect((await run({ ...base, scored: 10, stopReason: 'max questions' })).status).toBe('stopped');
+    expect((await run({ ...base, scored: 10, stopReason: 'scored all but 3 deferred (retried next run)' })).status).toBe('success');
+    expect((await run({ ...base, scored: 500, stopReason: '4 failed batches in a row' })).status).toBe('failed');
+    expect((await run({ ...base, scored: 500, stopReason: 'reach write failed for x: boom' })).status).toBe('failed');
   });
 
   it('a reach failure in a generate cycle does not fail the cycle; a reach usage stop does stop the run', async () => {

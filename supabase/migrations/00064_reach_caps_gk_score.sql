@@ -4,12 +4,15 @@
 --   * reach NULL  -> GK score unchanged (questions not yet scored behave exactly as under 00062);
 --   * reach < 25  -> the GK row is ignored, i.e. the 00062 "no GK row" case: out of All quizzes, and a pill that
 --                    would have fallen back to GK falls back to its lowest subtree score instead;
---   * reach < 50  -> least(GK score, 33): at most Hard (Hard = 0-33.99; lower score = harder);
+--   * reach < 50  -> GK score capped at 33: at most Hard (Hard = 0-33.99; lower score = harder). Written as
+--                    `score > 33 THEN 33`, not least(), so a NULL score stays NULL (least(NULL,33) = 33).
 --   * else        -> GK score.
 -- A pill's own row (and any subtree row) is never touched, so a niche sub-pill still serves its questions at their
 -- own score. seen_facts / one_per_fact are verbatim (INVARIANTS #1). Signatures, return types, security definer and
 -- search_path unchanged; grants re-stated below. Known mismatch: counts_by_root_category / category_children ignore
 -- reach (they already ignore bands). Thresholds live here: retune = a new migration.
+set lock_timeout = '5s';
+
 -- Down: re-run the two function bodies from 00062_difficulty_uses_gk_score.sql (instant; reach data stays).
 
 create or replace function public.count_available_questions(p_score_min numeric, p_score_max numeric, p_category_slugs text[], p_exclude_ids uuid[])
@@ -41,7 +44,7 @@ as $function$
   ),
   scored AS (
     SELECT DISTINCT ON (e.question_id) e.question_id,
-           CASE WHEN e.category_id = (SELECT id FROM gk) AND rq.reach < 50 THEN least(e.score, 33) ELSE e.score END AS score
+           CASE WHEN e.category_id = (SELECT id FROM gk) AND rq.reach < 50 AND e.score > 33 THEN 33 ELSE e.score END AS score
     FROM effective e
     JOIN in_scope s ON s.question_id = e.question_id
     JOIN questions rq ON rq.id = e.question_id
@@ -110,7 +113,7 @@ as $function$
   -- Score row: decides the difficulty band (see header).
   scored AS (
     SELECT DISTINCT ON (e.question_id) e.question_id,
-           CASE WHEN e.category_id = (SELECT id FROM gk) AND rq.reach < 50 THEN least(e.score, 33) ELSE e.score END AS score
+           CASE WHEN e.category_id = (SELECT id FROM gk) AND rq.reach < 50 AND e.score > 33 THEN 33 ELSE e.score END AS score
     FROM effective e
     JOIN preferred pr ON pr.question_id = e.question_id
     JOIN questions rq ON rq.id = e.question_id

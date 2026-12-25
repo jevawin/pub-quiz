@@ -17,6 +17,8 @@ import { block, newToken } from '../lib/data-block.js';
 import { log } from '../lib/logger.js';
 
 export const REACH_BATCH = 25;
+/** stopReason when every published/pending question has a reach: the launcher ends backfill mode on exactly this. */
+export const REACH_DONE = 'bank fully scored';
 const GK_SLUG = 'general-knowledge';
 
 export interface ReachQuestion {
@@ -26,6 +28,14 @@ export interface ReachQuestion {
   fact_key: string | null;
   /** e.g. "Mythology > Japanese Folklore"; '' if unknown. */
   trail: string;
+  /** Paging cursor (newest first). */
+  created_at: string;
+}
+
+/** Keyset cursor: the page continues strictly after this (created_at, id), newest first. */
+export interface ReachCursor {
+  created_at: string;
+  id: string;
 }
 
 export interface ReachOutcome {
@@ -41,8 +51,11 @@ export interface ReachOutcome {
 
 /** DB access, injectable for tests. */
 export interface ReachStore {
-  /** Unscored published/pending questions, newest first, at most `limit`, excluding `skip`. */
-  queue(limit: number, skip: ReadonlySet<string>): Promise<ReachQuestion[]>;
+  /** Unscored published/pending questions, newest first, at most `limit`, strictly after `after`, and (when given)
+   *  created at or after `since`. */
+  queue(limit: number, after: ReachCursor | null, since?: Date): Promise<ReachQuestion[]>;
+  /** fact_key -> an existing reach of an already-scored twin (any status), for the given keys. */
+  siblingReach(factKeys: string[]): Promise<Map<string, number>>;
   /** Writes one score to the question and to every still-unscored twin; returns how many rows changed. */
   write(q: ReachQuestion, reach: number, at: Date): Promise<number>;
 }
@@ -61,11 +74,14 @@ export function buildPrompt(qs: ReachQuestion[], token = newToken()): string {
 export function parseReply(text: string, count: number): Map<number, number> {
   const out = new Map<number, number>();
   let arr: unknown;
-  try {
-    const m = text.match(/\[[\s\S]*\]/);
-    arr = JSON.parse(m ? m[0] : extractJson(text));
-  } catch {
-    return out;
+  const tries = [() => JSON.parse(text.trim()), () => JSON.parse(extractJson(text)), () => JSON.parse(text.match(/\[\s*\{[\s\S]*\}\s*\]/)![0])];
+  for (const t of tries) {
+    try {
+      arr = t();
+      if (Array.isArray(arr)) break;
+    } catch {
+      /* next */
+    }
   }
   if (!Array.isArray(arr)) return out;
   for (const item of arr) {
@@ -146,20 +162,26 @@ export function supabaseReachStore(sb: Sb): ReachStore {
     return out;
   };
   return {
-    async queue(limit, skip) {
-      const want = Math.min(1000, limit + skip.size);
-      const { data, error } = await (sb
+    async queue(limit, after, since) {
+      let b = sb
         .from('questions')
-        .select('id, question_text, correct_answer, fact_key')
+        .select('id, question_text, correct_answer, fact_key, created_at')
         .in('status', ['published', 'pending'])
-        .is('reach', null)
+        .is('reach', null);
+      if (since) b = b.gte('created_at', since.toISOString());
+      if (after) {
+        // created_at / id come from our own DB rows (timestamptz text, uuid): safe inside the PostgREST filter.
+        b = b.or(`created_at.lt.${after.created_at},and(created_at.eq.${after.created_at},id.lt.${after.id})`);
+      }
+      const { data, error } = await (b
         .order('created_at', { ascending: false })
-        .limit(want) as unknown as Promise<{
-          data: Array<{ id: string; question_text: string; correct_answer: string; fact_key: string | null }> | null;
+        .order('id', { ascending: false })
+        .limit(Math.min(1000, limit)) as unknown as Promise<{
+          data: Array<{ id: string; question_text: string; correct_answer: string; fact_key: string | null; created_at: string }> | null;
           error: { message: string } | null;
         }>);
       if (error) throw new Error(`reach queue failed: ${error.message}`);
-      const rows = (data ?? []).filter((r) => !skip.has(r.id)).slice(0, limit);
+      const rows = data ?? [];
       if (rows.length === 0) return [];
       // Category trail = the deepest non-GK category the question is tagged with (best-effort context only).
       const m = await loadCats();
@@ -181,6 +203,22 @@ export function supabaseReachStore(sb: Sb): ReachStore {
         trail: (best.get(r.id) ?? []).map((c) => c.name).join(' > '),
       }));
     },
+    async siblingReach(keys) {
+      const out = new Map<string, number>();
+      for (let i = 0; i < keys.length; i += 200) {
+        const { data, error } = await (sb
+          .from('questions')
+          .select('fact_key, reach')
+          .in('fact_key', keys.slice(i, i + 200))
+          .not('reach', 'is', null) as unknown as Promise<{
+            data: Array<{ fact_key: string; reach: number }> | null;
+            error: { message: string } | null;
+          }>);
+        if (error) throw new Error(`reach sibling lookup failed: ${error.message}`);
+        for (const r of data ?? []) if (!out.has(r.fact_key)) out.set(r.fact_key, r.reach);
+      }
+      return out;
+    },
     async write(q, reach, at) {
       const patch = { reach, reach_at: at.toISOString() } as never;
       const run = (b: unknown) =>
@@ -199,6 +237,8 @@ export interface ReachOptions {
   call?: ClaudeCaller;
   /** Max questions to score this run (env REACH_MAX in backfill mode); default unlimited. */
   max?: number;
+  /** Only questions created at or after this (the generate-cycle step: this run's new questions, never the backlog). */
+  since?: Date;
   batchSize?: number;
   concurrency?: number;
   /** Stop after this many failed batches in a row (CLI broken, not the questions). */
@@ -221,19 +261,36 @@ export async function runReachAgent(
   const maxFail = opts.maxConsecutiveFailed ?? 4;
   const now = opts.now ?? (() => new Date());
   const out: ReachOutcome = { scored: 0, twinsFilled: 0, deferred: 0, calls: 0, stopReason: null, usageStop: false };
-  const skip = new Set<string>(); // deferred this run: retried on a later run
+  let cursor: ReachCursor | null = null; // keyset paging: deferred questions stay behind it (retried on a later run)
   let failStreak = 0;
   let stop: string | null = null;
+  let exhausted = false;
+  const handled = () => out.scored + out.twinsFilled + out.deferred;
 
-  while (!stop && out.scored + out.deferred < max) {
-    const room = max - out.scored - out.deferred;
-    const page = onePerFact(await store.queue(Math.min(size * conc * 4, room === Infinity ? size * conc * 4 : room), skip));
-    if (page.length === 0) {
-      out.stopReason = 'bank fully scored';
+  while (!stop && handled() < max) {
+    const room = max - handled();
+    const want = Math.min(size * conc * 4, room === Infinity ? size * conc * 4 : room);
+    const raw = await store.queue(want, cursor, opts.since);
+    if (raw.length === 0) {
+      exhausted = true;
       break;
     }
+    const last = raw[raw.length - 1];
+    cursor = { created_at: last.created_at, id: last.id };
+    // A twin of an already-scored question copies that score (twins share one reach), no model call.
+    const keys = [...new Set(raw.map((q) => q.fact_key).filter((k): k is string => !!k))];
+    const sib = keys.length ? await store.siblingReach(keys) : new Map<string, number>();
+    const todo: ReachQuestion[] = [];
+    for (const q of onePerFact(raw)) {
+      const v = q.fact_key ? sib.get(q.fact_key) : undefined;
+      if (v === undefined) {
+        todo.push(q);
+        continue;
+      }
+      out.twinsFilled += await store.write(q, v, now());
+    }
     const batches: ReachQuestion[][] = [];
-    for (let i = 0; i < page.length; i += size) batches.push(page.slice(i, i + size));
+    for (let i = 0; i < todo.length; i += size) batches.push(todo.slice(i, i + size));
     let next = 0;
     await Promise.all(
       Array.from({ length: conc }, async () => {
@@ -252,7 +309,6 @@ export async function runReachAgent(
                 out.twinsFilled += changed - 1;
               }
             }
-            for (const q of r.missing) skip.add(q.id);
             out.deferred += r.missing.length;
             if (r.scores.size === 0) {
               failStreak++;
@@ -266,7 +322,6 @@ export async function runReachAgent(
             }
             // A write error: stop, don't burn calls on scores we can't store.
             stop = e instanceof Error ? e.message : String(e);
-            for (const q of b) skip.add(q.id);
           }
         }
       }),
@@ -274,6 +329,7 @@ export async function runReachAgent(
     log('info', 'Reach progress', { ...out });
   }
   if (stop) out.stopReason = stop;
-  else if (!out.stopReason && out.scored + out.deferred >= max) out.stopReason = 'max questions';
+  else if (exhausted) out.stopReason = out.deferred === 0 ? REACH_DONE : `scored all but ${out.deferred} deferred (retried next run)`;
+  else out.stopReason = 'max questions';
   return out;
 }
