@@ -20,6 +20,7 @@ import { runQaAgent } from './agents/qa.js';
 import { runEnrichmentAgent } from './agents/enrichment.js';
 import { runCalibratorAgent } from './agents/calibrator.js';
 import { runRecheckAgent } from './agents/recheck.js';
+import { runReachAgent } from './agents/reach.js';
 
 export interface RunOutcome {
   runId: string | null;
@@ -44,8 +45,13 @@ export interface RunOutcome {
   enriched: number;
   calibrated: number;
   notionalCostUsd: number;
-  /** 'recheck' = PIPELINE_MODE=recheck: re-check the published bank instead of generating (2026-12-18). */
-  mode?: 'generate' | 'recheck';
+  /** 'recheck' = PIPELINE_MODE=recheck: re-check the published bank instead of generating (2026-12-18).
+   *  'reach' = PIPELINE_MODE=reach: one-off reach backfill of the bank instead of generating (2026-12-25). */
+  mode?: 'generate' | 'recheck' | 'reach';
+  /** Reach scores written (backfill mode, or the step after the calibrator in generate mode). */
+  reachScored?: number;
+  reachTwinsFilled?: number;
+  reachDeferred?: number;
   recheckPassed?: number;
   recheckParked?: number;
   recheckDeferred?: number;
@@ -68,6 +74,7 @@ export interface RunDeps {
     enrichment: typeof runEnrichmentAgent;
     calibrator: typeof runCalibratorAgent;
     recheck: typeof runRecheckAgent;
+    reach: typeof runReachAgent;
   }>;
   now?: () => Date;
   sleep?: (ms: number) => Promise<void>;
@@ -76,6 +83,8 @@ export interface RunDeps {
 }
 
 const YIELD_TIMEOUT_MS = 30_000;
+/** Reach step cap per generate cycle: a cycle makes ~20-60 questions, so this covers them with headroom. */
+export const REACH_PER_CYCLE = 100;
 
 /** Runs the yield command (no shell, no args). Exit 0 go, 1 wait, 2 stop, anything else wait. */
 export function yieldFromCommand(cmd: string, timeoutMs = YIELD_TIMEOUT_MS): () => Promise<YieldResult> {
@@ -195,6 +204,9 @@ export async function runPipeline(deps: RunDeps = {}): Promise<RunOutcome> {
     recheckTwinsPromoted: out.recheckTwinsPromoted,
     recheckTwinsFailed: out.recheckTwinsFailed,
     recheckFunFactsAdded: out.recheckFunFactsAdded,
+    reachScored: out.reachScored,
+    reachTwinsFilled: out.reachTwinsFilled,
+    reachDeferred: out.reachDeferred,
     cycles: out.cycles,
     stopReason: out.stopReason,
     budgetPoints: gov?.budgetPoints ?? 0,
@@ -311,6 +323,39 @@ export async function runPipeline(deps: RunDeps = {}): Promise<RunOutcome> {
       if (error) log('error', 'pipeline_runs cycle update failed', { error: error.message });
     };
 
+    if (env.PIPELINE_MODE === 'reach') {
+      out.mode = 'reach';
+      try {
+        const max = Number(env.REACH_MAX);
+        const r = await (a.reach ?? runReachAgent)(cfg, acc, g, {
+          max: Number.isFinite(max) && max > 0 ? max : undefined,
+        });
+        out.reachScored = r.scored;
+        out.reachTwinsFilled = r.twinsFilled;
+        out.reachDeferred = r.deferred;
+        out.status =
+          r.usageStop || r.stopReason === 'max questions' ? 'stopped'
+          : r.scored === 0 && r.stopReason !== 'bank fully scored' ? 'failed'
+          : 'success';
+        out.stopReason = r.stopReason;
+        if (out.status === 'failed') errorMessage = `reach: ${r.stopReason ?? 'nothing could be scored'}`;
+        log('info', 'Reach backfill complete', { ...r });
+      } catch (error) {
+        out.status = 'failed';
+        errorMessage = error instanceof Error ? error.message : String(error);
+        out.stopReason = errorMessage;
+        log('error', 'Reach backfill failed', { error: errorMessage });
+      }
+      finish();
+      try {
+        const { error } = await sb.from('pipeline_runs').update(rowFields(true)).eq('id', run.id);
+        if (error) log('error', 'pipeline_runs final update failed', { error: error.message });
+      } catch (e) {
+        log('error', 'pipeline_runs final update threw', { error: e instanceof Error ? e.message : String(e) });
+      }
+      return out;
+    }
+
     if (env.PIPELINE_MODE === 'recheck') {
       out.mode = 'recheck';
       try {
@@ -386,6 +431,20 @@ export async function runPipeline(deps: RunDeps = {}): Promise<RunOutcome> {
         log('info', 'Starting Calibrator Agent');
         const c = await calibrator(cfg, acc, g);
         out.calibrated += c.processed;
+
+        // Reach for this cycle's new questions (newest unscored first). Capped so a generate night never turns into
+        // the bank backfill; a reach failure never fails the cycle (an unscored question just keeps its GK score).
+        log('info', 'Starting Reach step');
+        try {
+          const rr = await (a.reach ?? runReachAgent)(cfg, acc, g, { max: REACH_PER_CYCLE });
+          out.reachScored = (out.reachScored ?? 0) + rr.scored;
+          out.reachTwinsFilled = (out.reachTwinsFilled ?? 0) + rr.twinsFilled;
+          out.reachDeferred = (out.reachDeferred ?? 0) + rr.deferred;
+          if (rr.usageStop) throw new UsageStopError(rr.stopReason ?? 'usage stop');
+        } catch (e) {
+          if (e instanceof UsageStopError) throw e;
+          log('warn', 'Reach step failed (cycle continues)', { error: e instanceof Error ? e.message : String(e) });
+        }
 
         await sync(false);
         if (generated === 0) {

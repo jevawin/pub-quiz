@@ -7,7 +7,7 @@ import { join } from 'node:path';
 
 vi.mock('../src/lib/logger.js', () => ({ log: vi.fn() }));
 
-import { runPipeline, main, yieldFromCommand, writeSummary, type RunDeps } from '../src/run-pipeline.js';
+import { runPipeline, main, yieldFromCommand, writeSummary, REACH_PER_CYCLE, type RunDeps } from '../src/run-pipeline.js';
 import { UsageStopError, type RateLimitInfo } from '../src/lib/usage.js';
 import type { PipelineConfig } from '../src/lib/config.js';
 
@@ -65,6 +65,7 @@ function makeAgents(opts: { questions?: () => Promise<{ processed: number; faile
     qa: vi.fn(async () => (order.push('qa'), { processed: 12, failed: 1, rewritten: 3 })),
     enrichment: vi.fn(async () => (order.push('enrichment'), { enriched: 10, skipped: 1, failed: 1 })),
     calibrator: vi.fn(async () => (order.push('calibrator'), { processed: 4, recalibrated: 1, failed: 0 })),
+    reach: vi.fn(async () => (order.push('reach'), { scored: 3, twinsFilled: 1, deferred: 0, calls: 1, stopReason: 'bank fully scored', usageStop: false })),
   };
   return { agents: agents as unknown as RunDeps['agents'], raw: agents, order };
 }
@@ -133,7 +134,9 @@ describe('runPipeline', () => {
     expect(o.qaRewritten).toBe(6);
     expect(o.enriched).toBe(20);
     expect(o.calibrated).toBe(8);
-    expect(order.slice(0, 6)).toEqual(['questions', 'fact-check', 'qa', 'enrichment', 'calibrator', 'questions']);
+    expect(order.slice(0, 7)).toEqual(['questions', 'fact-check', 'qa', 'enrichment', 'calibrator', 'reach', 'questions']);
+    expect(o.reachScored).toBe(6);
+    expect(((agents as unknown as { reach: { mock: { calls: unknown[][] } } }).reach.mock.calls[0])[3]).toMatchObject({ max: REACH_PER_CYCLE });
     // row updated after every cycle (2) and finally (1), with usage in config
     expect(update.mock.calls.length).toBeGreaterThanOrEqual(3);
     const last = update.mock.calls.at(-1)![0];
@@ -471,5 +474,43 @@ describe('yieldFromCommand', () => {
       env: { RUN_DEADLINE_LOCAL: '06:30', PIPELINE_MODE: 'recheck' },
     }));
     expect(o.status).toBe('failed');
+  });
+
+  it('PIPELINE_MODE=reach runs ONLY the reach agent, passes REACH_MAX and reports its counts', async () => {
+    const a = makeAgents();
+    const reach = vi.fn(async () => ({ scored: 900, twinsFilled: 40, deferred: 3, calls: 40, stopReason: 'weekly budget', usageStop: true }));
+    const o = await runPipeline(deps({
+      supabase: makeSupabase().sb,
+      agents: { ...(a.agents as object), reach } as unknown as RunDeps['agents'],
+      env: { RUN_DEADLINE_LOCAL: '06:30', PIPELINE_MODE: 'reach', REACH_MAX: '2000' },
+    }));
+    expect(a.order).toEqual([]);
+    expect(reach).toHaveBeenCalledOnce();
+    expect((reach.mock.calls[0] as unknown[])[3]).toMatchObject({ max: 2000 });
+    expect(o).toMatchObject({ mode: 'reach', status: 'stopped', stopReason: 'weekly budget', reachScored: 900, reachTwinsFilled: 40, reachDeferred: 3 });
+  });
+
+  it('reach mode: bank fully scored is success even with 0 scored; 0 scored otherwise is failed', async () => {
+    const run = (r: object) => runPipeline(deps({
+      supabase: makeSupabase().sb,
+      agents: { ...(makeAgents().agents as object), reach: vi.fn(async () => r) } as unknown as RunDeps['agents'],
+      env: { RUN_DEADLINE_LOCAL: '06:30', PIPELINE_MODE: 'reach' },
+    }));
+    const base = { scored: 0, twinsFilled: 0, deferred: 0, calls: 0, usageStop: false };
+    expect((await run({ ...base, stopReason: 'bank fully scored' })).status).toBe('success');
+    expect((await run({ ...base, stopReason: '4 failed batches in a row' })).status).toBe('failed');
+    expect((await run({ ...base, scored: 10, stopReason: 'max questions' })).status).toBe('stopped');
+  });
+
+  it('a reach failure in a generate cycle does not fail the cycle; a reach usage stop does stop the run', async () => {
+    const a = makeAgents();
+    a.raw.reach.mockRejectedValueOnce(new Error('reach write failed'));
+    const o = await runPipeline(deps({ supabase: makeSupabase().sb, agents: a.agents, env: { RUN_DEADLINE_LOCAL: '06:30', MAX_CYCLES: '1' } }));
+    expect(o.status).not.toBe('failed');
+    const b = makeAgents();
+    b.raw.reach.mockResolvedValueOnce({ scored: 1, twinsFilled: 0, deferred: 0, calls: 1, stopReason: 'five-hour window', usageStop: true });
+    const o2 = await runPipeline(deps({ supabase: makeSupabase().sb, agents: b.agents }));
+    expect(o2).toMatchObject({ status: 'stopped', stopReason: 'five-hour window' });
+    expect(b.order.filter((x) => x === 'questions')).toHaveLength(1);
   });
 });
