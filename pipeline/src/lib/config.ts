@@ -29,6 +29,8 @@ export interface PipelineConfig {
   factCheckMode?: 'three-source' | 'legacy';
   /** Model for the web-source check (it reads search results; sonnet is enough). */
   claudeModelWebCheck?: string;
+  /** Reach scoring (topic familiarity, agents/reach.ts). Optional for test configs; default sonnet. */
+  claudeModelReach?: string;
   /** Moving aliases only, never pinned model ids. */
   taxonomyAssessModel: string;
   taxonomyClassifyModel: string;
@@ -80,6 +82,7 @@ export function loadConfig(): PipelineConfig {
     claudeModelDedup: process.env.DEDUP_MODEL || 'sonnet',
     factCheckMode: process.env.FACT_CHECK_MODE === 'legacy' ? 'legacy' : 'three-source',
     claudeModelWebCheck: process.env.WEB_CHECK_MODEL || 'sonnet',
+    claudeModelReach: 'sonnet',
     taxonomyAssessModel: process.env.TAXONOMY_ASSESS_MODEL || 'opus',
     taxonomyClassifyModel: process.env.TAXONOMY_CLASSIFY_MODEL || 'sonnet',
     enableTaxonomy: process.env.ENABLE_TAXONOMY === '1',
