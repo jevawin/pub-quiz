@@ -33,7 +33,8 @@
       "SendToProjectContext",
       "Artifact",
       "TaskStop",
-      "TaskOutput"
+      "TaskOutput",
+      "SavePlugin"
     ],
     "allow": [
       "WebSearch"
