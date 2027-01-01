@@ -34,7 +34,8 @@
       "SendToProjectContext",
       "Artifact",
       "TaskStop",
-      "TaskOutput"
+      "TaskOutput",
+      "SavePlugin"
     ]
   }
 }
